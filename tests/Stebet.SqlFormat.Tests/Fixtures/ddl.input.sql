@@ -1,0 +1,1 @@
+create table dbo.OrderArchive (Id bigint not null,CustomerReference nvarchar(100) not null,TransactionDate datetime2(7) not null,ArchiveRegion smallint not null,OriginalAmount decimal(18,4) null,constraint PK_OrderArchive primary key (Id,ArchiveRegion));

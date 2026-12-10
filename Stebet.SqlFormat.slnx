@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Stebet.SqlFormat/Stebet.SqlFormat.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Stebet.SqlFormat.Tests/Stebet.SqlFormat.Tests.csproj" />
+  </Folder>
+</Solution>

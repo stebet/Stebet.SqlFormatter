@@ -1,0 +1,1 @@
+with totals as (select ShopId,sum(Amount) as Total from dbo.Orders group by ShopId), eligible as (select Id from dbo.Shops where Active=1) select t.Total from totals t join eligible e on e.Id=t.ShopId;

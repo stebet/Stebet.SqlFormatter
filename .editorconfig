@@ -1,0 +1,23 @@
+root = true
+
+[*.sql]
+sql_dialect = tsql
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+max_line_length = 120
+sql_keyword_case = upper
+sql_function_case = upper
+sql_type_case = upper
+sql_clause_alignment = right
+sql_join_indentation = scoped
+sql_join_condition_order = joined_first
+sql_dml_collapse_length = 75
+sql_subquery_collapse_length = 100
+sql_parentheses_collapse_length = 100
+sql_ddl_collapse_length = 200
+sql_tsql_control_flow_collapse_length = 100
+sql_case_collapse_length = 100
+
+[tests/Stebet.SqlFormat.Tests/Fixtures/standard/*.sql]
+sql_dialect = standard

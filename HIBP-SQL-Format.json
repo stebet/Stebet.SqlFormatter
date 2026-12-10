@@ -1,0 +1,100 @@
+{
+  "metadata": {
+    "id": "be26a92f-58f8-4784-8dbc-91a6f9ad395b",
+    "name": "HIBP"
+  },
+  "whitespace": {
+    "numberOfSpacesInTabs": 2,
+    "wrapLongLines": false,
+    "newLines": {
+      "preserveExistingEmptyLinesBetweenStatements": false,
+      "preserveExistingEmptyLinesAfterBatchSeparator": false,
+      "alignMultilineCommentsMatchingPatterns": true
+    }
+  },
+  "lists": {
+    "placeSubsequentItemsOnNewLines": "ifLongerThanMaxLineLength",
+    "alignItemsAcrossClauses": false,
+    "alignComments": true
+  },
+  "parentheses": {
+    "collapseParenthesesShorterThan": 100
+  },
+  "casing": {
+    "reservedKeywords": "uppercase",
+    "builtInFunctions": "uppercase",
+    "builtInDataTypes": "uppercase",
+    "useObjectDefinitionCase": true
+  },
+  "dml": {
+    "collapseStatementsShorterThan": 75,
+    "collapseSubqueriesShorterThan": 100,
+    "clauses": {
+      "clauseAlignment": "rightAligned"
+    }
+  },
+  "ddl": {
+    "parenthesisStyle": "expandedToStatement",
+    "indentParenthesesContents": true,
+    "alignDataTypesAndConstraints": true,
+    "placeConstraintColumnsOnNewLines": "ifLongerOrMultipleColumns",
+    "collapseShortStatements": true,
+    "collapseStatementsShorterThan": 200
+  },
+  "controlFlow": {
+    "collapseShortStatements": true,
+    "collapseStatementsShorterThan": 100
+  },
+  "cte": {
+    "parenthesisStyle": "expandedToStatement",
+    "indentContents": true,
+    "placeNameOnNewLine": true
+  },
+  "variables": {
+    "placeAssignedValueOnNewLineIfLongerThanMaxLineLength": false,
+    "placeEqualsSignOnNewLine": true
+  },
+  "joinStatements": {
+    "join": {
+      "keywordAlignment": "indented",
+      "indentJoinTable": false
+    },
+    "on": {
+      "placeOnNewLine": false,
+      "keywordAlignment": "indented"
+    }
+  },
+  "insertStatements": {
+    "columns": {
+      "parenthesisStyle": "compactSimple",
+      "placeSubsequentColumnsOnNewLines": "ifLongerThanMaxLineLength"
+    },
+    "values": {
+      "parenthesisStyle": "compactSimple",
+      "indentContents": true
+    }
+  },
+  "functionCalls": {
+    "placeArgumentsOnNewLines": "never"
+  },
+  "caseExpressions": {
+    "placeExpressionOnNewLine": false,
+    "placeFirstWhenOnNewLine": "ifInputExpression",
+    "thenAlignment": "toWhen",
+    "collapseShortCaseExpressions": true,
+    "collapseCaseExpressionsShorterThan": 100
+  },
+  "operators": {
+    "andOr": {
+      "placeOnNewLine": "ifLongerThanMaxLineLength",
+      "alignment": "toFirstListItem"
+    },
+    "between": {
+      "placeOnNewLine": false
+    },
+    "in": {
+      "placeFirstValueOnNewLine": "never",
+      "placeSubsequentValuesOnNewLines": "never"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Stebet.SqlFormat/Stebet.SqlFormat.csproj" />
+    <None Update="Fixtures/**/*.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="RunSqlTests" AfterTargets="VSTest" Condition="'$(IsCrossTargetingBuild)' != 'true'" DependsOnTargets="Build">
+    <Exec Command="dotnet &quot;$(TargetPath)&quot;" />
+  </Target>
+</Project>

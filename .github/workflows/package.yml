@@ -1,0 +1,106 @@
+name: Package .NET tool
+
+on: workflow_call
+
+permissions:
+  contents: read
+
+env:
+  PROJECT: src/Stebet.SqlFormat/Stebet.SqlFormat.csproj
+
+jobs:
+  portable:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+      - name: Pack selector and managed fallback
+        run: dotnet pack "$PROJECT" -c Release -o artifacts/packages
+      - name: Run the packaged fallback
+        run: |
+          unzip -q artifacts/packages/Stebet.SqlFormatter.any.*.nupkg -d artifacts/fallback
+          dotnet artifacts/fallback/tools/net11.0/any/sqlformat.dll lint tests/Stebet.SqlFormat.Tests/Fixtures/standard/portable.expected.sql
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-portable
+          path: artifacts/packages/*.nupkg
+          if-no-files-found: error
+
+  native:
+    needs: portable
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64, runner: windows-2025, executable: sqlformat.exe }
+          - { rid: win-arm64, runner: windows-11-arm, executable: sqlformat.exe }
+          - { rid: linux-x64, runner: ubuntu-22.04, executable: sqlformat }
+          - { rid: linux-arm64, runner: ubuntu-22.04-arm, executable: sqlformat }
+          - { rid: osx-x64, runner: macos-15-intel, executable: sqlformat }
+          - { rid: osx-arm64, runner: macos-15, executable: sqlformat }
+    runs-on: ${{ matrix.runner }}
+    env:
+      RID: ${{ matrix.rid }}
+      EXECUTABLE: ${{ matrix.executable }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages-portable
+          path: artifacts/feed
+      - name: Compile native implementation and verify tool installation
+        shell: pwsh
+        run: |
+          dotnet pack $env:PROJECT -c Release -r $env:RID -o artifacts/native-package
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item artifacts/native-package/*.nupkg artifacts/feed
+          dotnet tool install Stebet.SqlFormatter --source ./artifacts/feed --tool-path artifacts/tools
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./artifacts/tools/sqlformat lint tests/Stebet.SqlFormat.Tests/Fixtures/join-tree.expected.sql
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $publish = "src/Stebet.SqlFormat/bin/Release/net11.0/$env:RID/publish"
+          tar -czf "artifacts/sqlformat-$env:RID.tar.gz" -C $publish $env:EXECUTABLE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.rid }}
+          path: artifacts/native-package/*.nupkg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.rid }}
+          path: artifacts/*.tar.gz
+          if-no-files-found: error
+
+  assemble:
+    needs: native
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: packages
+      - name: Verify every advertised implementation is in the feed
+        shell: pwsh
+        run: |
+          $pointer = Get-ChildItem packages -Filter 'Stebet.SqlFormatter.*.nupkg' | Where-Object Name -match '^Stebet\.SqlFormatter\.\d'
+          if (@($pointer).Count -ne 1) { throw 'Expected one tool selector package.' }
+          $version = $pointer.Name -replace '^Stebet\.SqlFormatter\.|\.nupkg$',''
+          $zip = [IO.Compression.ZipFile]::OpenRead($pointer.FullName)
+          try {
+            $reader = [IO.StreamReader]::new($zip.GetEntry('tools/any/any/DotnetToolSettings.xml').Open())
+            try { $settings = [xml]$reader.ReadToEnd() } finally { $reader.Dispose() }
+          } finally { $zip.Dispose() }
+          foreach ($entry in $settings.DotNetCliTool.RuntimeIdentifierPackages.RuntimeIdentifierPackage) {
+            if (!(Test-Path -LiteralPath "packages/$($entry.Id).$version.nupkg")) { throw "Missing $($entry.Id)" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-tool
+          path: packages/*.nupkg
+          if-no-files-found: error
