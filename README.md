@@ -44,4 +44,6 @@ dotnet pack src/Stebet.SqlFormat -c Release -r win-x64 -o artifacts/packages
 dotnet tool install --tool-path artifacts/tools --add-source ./artifacts/packages Stebet.SqlFormatter
 ```
 
-The test executable checks paired SQL fixtures, second-pass stability, and CLI behavior. The benchmark reports in-memory throughput and managed allocations after warmup. GitHub Actions runs the tests, reports formatter line and branch coverage, and builds the tool package set. [SQL fixtures](tests/Stebet.SqlFormat.Tests/Fixtures) · [CI workflow](.github/workflows/ci.yml)
+The test executable checks paired SQL fixtures, second-pass stability, and CLI behavior. GitHub Actions reports formatter line and branch coverage and builds the tool package set. [SQL fixtures](tests/Stebet.SqlFormat.Tests/Fixtures) · [CI workflow](.github/workflows/ci.yml)
+
+The performance report compares native CLI timings, engine throughput, and managed allocations on standard SQL, T-SQL and join-heavy queries. [Benchmarks and results](docs/performance.md)

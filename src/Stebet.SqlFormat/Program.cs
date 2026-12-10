@@ -25,7 +25,7 @@ internal static class Cli
         if (args.Length < 2 || args[0] is not ("format" or "lint"))
         { stderr.WriteLine(Usage); return 2; }
         var configuration = new Configuration();
-        var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var seen = args.Length > 2 ? new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal) : null;
         int status = 0;
         foreach (var arg in args.AsSpan(1))
         {
@@ -49,31 +49,27 @@ internal static class Cli
 
         void Process(string path)
         {
-            if (!seen.Add(path)) return;
+            if (seen is not null && !seen.Add(path)) return;
             try
             {
                 var style = configuration.Resolve(path);
-                var file = SqlFile.Read(path);
+                Span<char> smallFile = stackalloc char[1024];
+                using var file = SqlFile.Read(path, smallFile);
                 try
                 {
-                    if (args[0] == "lint")
+                    bool format = args[0] == "format";
+                    using var result = SqlFormatter.Process(file.Text, style, format);
+                    if (result.Difference < 0) return;
+                    if (format)
                     {
-                        int offset = SqlFormatter.FirstDifference(file.Text, style);
-                        if (offset >= 0)
-                        {
-                            var (line, column) = Locate(file.Text, offset);
-                            stdout.WriteLine($"{path}({line},{column}): SQL001 formatting differs");
-                            status = Math.Max(1, status);
-                        }
+                        file.Replace(path, result.Text);
+                        stdout.WriteLine(path);
                     }
                     else
                     {
-                        var formatted = SqlFormatter.Format(file.Text, style);
-                        if (!ReferenceEquals(file.Text, formatted))
-                        {
-                            file.Replace(path, formatted);
-                            stdout.WriteLine(path);
-                        }
+                        var (line, column) = Locate(file.Text, result.Difference);
+                        stdout.WriteLine($"{path}({line},{column}): SQL001 formatting differs");
+                        status = Math.Max(1, status);
                     }
                 }
                 catch (SqlException ex)
@@ -95,7 +91,7 @@ internal static class Cli
 
     private static bool Handled(Exception e) => e is IOException or UnauthorizedAccessException or FormatException or ArgumentException or RegexMatchTimeoutException;
 
-    private static (int Line, int Column) Locate(string text, int offset)
+    private static (int Line, int Column) Locate(ReadOnlySpan<char> text, int offset)
     {
         int line = 1, column = 1;
         for (int i = 0; i < offset; i++)
@@ -111,51 +107,78 @@ internal static class Cli
     }
 }
 
-internal readonly record struct SqlFile(string Text, Encoding Encoding)
+internal readonly ref struct SqlFile(ReadOnlySpan<char> text, Encoding encoding, char[]? rentedChars)
 {
+    public readonly ReadOnlySpan<char> Text = text;
     private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
     private static readonly Encoding[] WithBom = [
         new UTF32Encoding(false, true, true), new UTF32Encoding(true, true, true),
         new UTF8Encoding(true, true), new UnicodeEncoding(false, true, true), new UnicodeEncoding(true, true, true)
     ];
 
-    public static SqlFile Read(string path)
+    public static SqlFile Read(string path, Span<char> scratch)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
-        long length = stream.Length;
+        using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.SequentialScan);
+        long length = RandomAccess.GetLength(handle);
         if (length > Array.MaxLength) throw new IOException("SQL file is too large to process in memory.");
         byte[]? rented = null;
         Span<byte> bytes = length <= 2048 ? stackalloc byte[(int)length] : (rented = ArrayPool<byte>.Shared.Rent((int)length)).AsSpan(0, (int)length);
         try
         {
-            stream.ReadExactly(bytes);
-            if (stream.Length != length) throw new IOException("The file changed while being read.");
+            for (int offset = 0; offset < bytes.Length;)
+            {
+                int read = RandomAccess.Read(handle, bytes[offset..], offset);
+                if (read == 0) throw new EndOfStreamException("The file changed while being read.");
+                offset += read;
+            }
+            if (RandomAccess.GetLength(handle) != length) throw new IOException("The file changed while being read.");
             var encoding = Utf8;
-            foreach (var candidate in WithBom)
-                if (bytes.StartsWith(candidate.Preamble)) { encoding = candidate; break; }
-            var text = encoding.GetString(bytes[encoding.Preamble.Length..]);
-            if (text.Contains('\0')) throw new FormatException("Unexpected NUL character. UTF-16/32 input requires a byte-order mark.");
-            return new(text, encoding);
+            if (!bytes.IsEmpty && bytes[0] is 0 or 0xef or 0xfe or 0xff)
+                foreach (var candidate in WithBom)
+                    if (bytes.StartsWith(candidate.Preamble)) { encoding = candidate; break; }
+            var payload = bytes[encoding.Preamble.Length..];
+            int capacity = encoding.CodePage is 65001 ? payload.Length : payload.Length / 2;
+            char[]? chars = null;
+            Span<char> target = capacity <= scratch.Length ? scratch : chars = ArrayPool<char>.Shared.Rent(capacity);
+            try
+            {
+                int written = encoding.GetChars(payload, target);
+                var decoded = target[..written];
+                if (decoded.Contains('\0')) throw new FormatException("Unexpected NUL character. UTF-16/32 input requires a byte-order mark.");
+                return new(decoded, encoding, chars);
+            }
+            catch { if (chars is not null) ArrayPool<char>.Shared.Return(chars); throw; }
         }
         finally { if (rented is not null) ArrayPool<byte>.Shared.Return(rented); }
     }
 
-    public void Replace(string path, string formatted)
+    public void Dispose()
+    {
+        if (rentedChars is not null) ArrayPool<char>.Shared.Return(rentedChars);
+    }
+
+    public void Replace(string path, ReadOnlySpan<char> formatted)
     {
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
             throw new IOException("Pass the target file directly to format a symbolic link.");
         string temp = Path.Combine(Path.GetDirectoryName(path)!, Path.GetRandomFileName());
-        using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-        {
-            try
-            {
-                using var writer = new StreamWriter(stream, Encoding, leaveOpen: true);
-                writer.Write(formatted);
-            }
-            catch { stream.Dispose(); File.Delete(temp); throw; }
-        }
+        var handle = File.OpenHandle(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         try
         {
+            using (handle)
+            {
+                var bom = encoding.Preamble;
+                int length = checked(bom.Length + encoding.GetByteCount(formatted));
+                byte[]? rented = null;
+                Span<byte> bytes = length <= 2048 ? stackalloc byte[length] : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
+                try
+                {
+                    bom.CopyTo(bytes);
+                    encoding.GetBytes(formatted, bytes[bom.Length..]);
+                    RandomAccess.Write(handle, bytes, 0);
+                }
+                finally { if (rented is not null) ArrayPool<byte>.Shared.Return(rented); }
+            }
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(path));
             File.Replace(temp, path, null);
         }

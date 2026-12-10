@@ -23,6 +23,7 @@ internal enum Word : byte
 internal struct Token
 {
     public int Start, Length, Pair, FlatEnd, JoinDepth;
+    public ushort Spelling;
     public Kind Kind;
     public Word Word;
     public bool LineBefore;
@@ -34,7 +35,7 @@ internal sealed class SqlException(string message, int offset) : FormatException
     public int Offset { get; } = offset;
 }
 
-internal ref struct TokenBuffer(Span<Token> initial)
+internal ref struct TokenBuffer(Span<Token> initial, int sourceLength)
 {
     private Span<Token> storage = initial;
     private Token[]? rented;
@@ -43,14 +44,19 @@ internal ref struct TokenBuffer(Span<Token> initial)
 
     public void Add(Token token)
     {
-        if (count == storage.Length)
-        {
-            var next = ArrayPool<Token>.Shared.Rent(checked(count * 2));
-            storage.CopyTo(next);
-            if (rented is not null) ArrayPool<Token>.Shared.Return(rented);
-            storage = rented = next;
-        }
+        if (count == storage.Length) Grow(token.Start);
         storage[count++] = token;
+    }
+
+    private void Grow(int consumed)
+    {
+        // Estimate density from real tokens. Cap speculation for scripts ending in a
+        // large literal or comment; subsequent growth still doubles as needed.
+        int estimate = (int)Math.Min(65_536, (long)count * sourceLength / consumed);
+        var next = ArrayPool<Token>.Shared.Rent(Math.Max(checked(count * 2), estimate));
+        storage.CopyTo(next);
+        if (rented is not null) ArrayPool<Token>.Shared.Return(rented);
+        storage = rented = next;
     }
     public void Dispose()
     {
@@ -60,10 +66,40 @@ internal ref struct TokenBuffer(Span<Token> initial)
 
 internal static class Lexer
 {
-    private static readonly FrozenDictionary<string, Word>.AlternateLookup<ReadOnlySpan<char>> Words = Vocabulary().GetAlternateLookup<ReadOnlySpan<char>>();
-    private static readonly FrozenDictionary<string, Word>.AlternateLookup<ReadOnlySpan<char>> StandardWords = StandardVocabulary().GetAlternateLookup<ReadOnlySpan<char>>();
+    internal readonly record struct Lexeme(Word Word, ushort Spelling);
+    internal sealed class Lexicon
+    {
+        public FrozenDictionary<string, Lexeme>.AlternateLookup<ReadOnlySpan<char>> Words { get; }
+        private readonly (string Upper, string Lower)[] spellings;
 
-    private static FrozenDictionary<string, Word> StandardVocabulary()
+        public Lexicon(Dictionary<string, Word> words)
+        {
+            spellings = new (string, string)[words.Count];
+            var entries = new Dictionary<string, Lexeme>(words.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, word) in words)
+            {
+                ushort id = checked((ushort)entries.Count);
+                spellings[id] = (name.ToUpperInvariant(), name.ToLowerInvariant());
+                entries.Add(name, new(word, id));
+            }
+            Words = entries.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase).GetAlternateLookup<ReadOnlySpan<char>>();
+        }
+
+        public string Cased(ushort id, LetterCase casing) => casing == LetterCase.Upper ? spellings[id].Upper : spellings[id].Lower;
+    }
+
+    private static class TSql
+    {
+        internal static readonly Lexicon Vocabulary = BuildTSql();
+    }
+    private static class Standard
+    {
+        internal static readonly Lexicon Vocabulary = BuildStandard();
+    }
+
+    public static Lexicon For(SqlDialect dialect) => dialect == SqlDialect.TSql ? TSql.Vocabulary : Standard.Vocabulary;
+
+    private static Lexicon BuildStandard()
     {
         var words = new Dictionary<string, Word>(StringComparer.OrdinalIgnoreCase);
         void Add(string list, Word kind)
@@ -85,10 +121,10 @@ internal static class Lexer
                 or Word.Fetch or Word.Null or Word.Recursive or Word.Natural or Word.Window)
                 words[word.ToString()] = word;
         }
-        return words.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+        return new(words);
     }
 
-    private static FrozenDictionary<string, Word> Vocabulary()
+    private static Lexicon BuildTSql()
     {
         var words = new Dictionary<string, Word>(StringComparer.OrdinalIgnoreCase);
         void Add(string list, Word kind)
@@ -102,13 +138,13 @@ internal static class Lexer
         Add("BIGINT BINARY BIT CHAR DATE DATETIME DATETIME2 DATETIMEOFFSET DEC DECIMAL FLOAT GEOGRAPHY GEOMETRY HIERARCHYID IMAGE INT INTEGER MONEY NCHAR NTEXT NUMERIC NVARCHAR REAL SMALLDATETIME SMALLINT SMALLMONEY SQL_VARIANT SYSNAME TEXT TIME TIMESTAMP TINYINT UNIQUEIDENTIFIER VARBINARY VARCHAR XML ROWVERSION", Word.DataType);
         foreach (Word word in Enum.GetValues<Word>())
             if (word >= Word.Select && word < Word.Contextual) words[word.ToString()] = word;
-        return words.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+        return new(words);
     }
 
     public static void Scan(ReadOnlySpan<char> sql, SqlDialect dialect, ref TokenBuffer tokens)
     {
         bool tsql = dialect == SqlDialect.TSql;
-        var vocabulary = tsql ? Words : StandardWords;
+        var vocabulary = For(dialect).Words;
         int pos = 0, open = -1, flat = 0;
         while (pos < sql.Length)
         {
@@ -119,7 +155,7 @@ internal static class Lexer
             int start = pos;
             char c = sql[pos++];
             char next = pos < sql.Length ? sql[pos] : '\0';
-            Word word = Word.None;
+            Lexeme lexeme = default;
             Kind kind;
             bool startOfLine = lineBefore || tokens.Items.IsEmpty;
             if (tsql && startOfLine && (c == ':' || c == '!' && next == '!'))
@@ -139,6 +175,9 @@ internal static class Lexer
                 pos++;
                 while (depth > 0 && pos < sql.Length)
                 {
+                    int marker = sql[pos..].IndexOfAny('/', '*');
+                    if (marker < 0) break;
+                    pos += marker;
                     if (sql[pos..].StartsWith("/*")) { depth++; pos += 2; }
                     else if (sql[pos..].StartsWith("*/")) { depth--; pos += 2; }
                     else pos++;
@@ -210,7 +249,7 @@ internal static class Lexer
                     kind = Kind.Batch;
                     pos = EndOfLine(sql, pos);
                 }
-                else if (char.IsAsciiLetter(c)) vocabulary.TryGetValue(name, out word);
+                else if (char.IsAsciiLetter(c)) vocabulary.TryGetValue(name, out lexeme);
             }
             else
             {
@@ -221,13 +260,17 @@ internal static class Lexer
                     ';' => Kind.Semi, '=' or '+' or '-' or '*' or '/' or '%' or '&' or '|' or '^' or '<' or '>' or '!' or '~' => Kind.Operator,
                     _ => Kind.Adjacent
                 };
-                if (sql[start..].StartsWith("||=")) pos += 2;
-                else if (pos < sql.Length && (sql[start..(pos + 1)] is "<=" or ">=" or "<>" or "!=" or "!<" or "!>" or "+=" or "-=" or "*=" or "/=" or "%=" or "^=" or "|=" or "&=" or "||" or "<<" or ">>" or "::"))
-                    pos++;
-                else if (c is '+' or '-' or '~' && (tokens.Items.IsEmpty || ExpectsOperand(tokens.Items[^1])))
-                    kind = Kind.Unary;
+                if (kind == Kind.Operator)
+                {
+                    if (c == '|' && next == '|') pos += pos + 1 < sql.Length && sql[pos + 1] == '=' ? 2 : 1;
+                    else if (next == '=' && c is not ('=' or '~') || c == '!' && next is '<' or '>'
+                        || c == '<' && next is '<' or '>' || c == '>' && next == '>') pos++;
+                    else if (c is '+' or '-' or '~' && (tokens.Items.IsEmpty || ExpectsOperand(tokens.Items[^1])))
+                        kind = Kind.Unary;
+                }
+                else if (c == ':' && next == ':') pos++;
             }
-            var token = new Token { Start = start, Length = pos - start, Kind = kind, Word = word, LineBefore = lineBefore, Pair = -1 };
+            var token = new Token { Start = start, Length = pos - start, Kind = kind, Word = lexeme.Word, Spelling = lexeme.Spelling, LineBefore = lineBefore, Pair = -1 };
             int index = tokens.Items.Length;
             bool space = index > 0 && Space(tokens.Items[^1], token);
             flat = checked(flat + token.Length + (space ? 1 : 0));
@@ -245,8 +288,9 @@ internal static class Lexer
         if (open >= 0) throw new SqlException("Unclosed parenthesis.", tokens.Items[open].Start);
     }
 
-    private static bool IdentifierPart(char c, bool tsql) => char.IsLetterOrDigit(c) || c == '_' || tsql && c is '@' or '#' or '$'
-        || !char.IsAscii(c) && char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark;
+    private static bool IdentifierPart(char c, bool tsql) => char.IsAscii(c)
+        ? char.IsAsciiLetterOrDigit(c) || c == '_' || tsql && c is '@' or '#' or '$'
+        : char.IsLetterOrDigit(c) || char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark;
 
     private static bool ExpectsOperand(Token t) => t.Kind is Kind.Open or Kind.Comma or Kind.Operator or Kind.Unary
         || t.Word is Word.Select or Word.When or Word.Then or Word.Else or Word.Return or Word.Between or Word.And or Word.Or or Word.By or Word.Distinct or Word.Top;

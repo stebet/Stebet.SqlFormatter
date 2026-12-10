@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Buffers;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -39,15 +40,26 @@ internal sealed class Configuration
     private sealed record Node(string Directory, List<Section> Sections, Node? Parent, bool ExtensionOnly)
     {
         public Dictionary<string, Style> StylesByExtension { get; } = new(StringComparer.Ordinal);
+        public int SectionCount { get; } = Sections.Count + (Parent?.SectionCount ?? 0);
+        public ulong LastMatches { get; set; }
+        public Style? LastStyle { get; set; }
     }
     private readonly Dictionary<string, Node> directories = new(OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private Node? lastDirectory;
 
     public Style Resolve(string fullPath)
     {
-        var node = Load(Path.GetDirectoryName(fullPath)!);
-        var extension = node.ExtensionOnly ? Path.GetExtension(fullPath) : "";
-        if (node.ExtensionOnly && node.StylesByExtension.TryGetValue(extension, out var cached)) return cached;
+        var directory = Path.GetDirectoryName(fullPath.AsSpan());
+        var node = lastDirectory;
+        if (node is null || !directory.SequenceEqual(node.Directory))
+            lastDirectory = node = Load(directory.ToString());
+        var extension = Path.GetExtension(fullPath.AsSpan());
+        if (node.ExtensionOnly && node.StylesByExtension.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(extension, out var cached)) return cached;
+        // Neighboring files commonly match the same globs even in nested configurations.
+        bool cachePattern = !node.ExtensionOnly && node.SectionCount <= 64;
+        ulong matches = cachePattern ? MatchSections(node, fullPath) : 0;
+        if (cachePattern && node.LastStyle is { } last && node.LastMatches == matches) return last;
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         Apply(node, fullPath, values);
         var style = new Style();
@@ -84,8 +96,32 @@ internal sealed class Configuration
         }
         if (style.UseTabs && !values.ContainsKey("indent_size"))
             style = style with { IndentSize = tabWidth };
-        if (node.ExtensionOnly) node.StylesByExtension[extension] = style;
+        if (node.ExtensionOnly) node.StylesByExtension[extension.ToString()] = style;
+        else if (cachePattern) { node.LastMatches = matches; node.LastStyle = style; }
         return style;
+    }
+
+    private static ulong MatchSections(Node node, ReadOnlySpan<char> fullPath)
+    {
+        if (Path.DirectorySeparatorChar == '/') return Match(node, fullPath);
+        char[]? rented = null;
+        Span<char> normalized = fullPath.Length <= 512 ? stackalloc char[fullPath.Length]
+            : (rented = ArrayPool<char>.Shared.Rent(fullPath.Length)).AsSpan(0, fullPath.Length);
+        try
+        {
+            fullPath.Replace(normalized, Path.DirectorySeparatorChar, '/');
+            return Match(node, normalized);
+        }
+        finally { if (rented is not null) ArrayPool<char>.Shared.Return(rented); }
+
+        static ulong Match(Node current, ReadOnlySpan<char> path)
+        {
+            ulong mask = current.Parent is { } parent ? Match(parent, path) : 0;
+            var relative = path[current.Directory.Length..].TrimStart('/');
+            foreach (var section in current.Sections)
+                mask = (mask << 1) | (section.Pattern.IsMatch(relative) ? 1UL : 0);
+            return mask;
+        }
     }
 
     private static void Apply(Node node, string file, Dictionary<string, string> values)

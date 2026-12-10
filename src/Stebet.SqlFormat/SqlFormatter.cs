@@ -2,36 +2,47 @@ namespace Stebet.SqlFormat;
 
 internal static class SqlFormatter
 {
-    public static string Format(string sql, Style style) => Process(sql, style, true, out _);
-    public static int FirstDifference(string sql, Style style)
+    public static string Format(string sql, Style style)
     {
-        Process(sql, style, false, out int offset);
-        return offset;
+        using var result = Process(sql, style, true);
+        return result.Difference < 0 ? sql : result.Text.ToString();
     }
 
-    private static string Process(string sql, Style style, bool materialize, out int offset)
+    public static int FirstDifference(ReadOnlySpan<char> sql, Style style)
     {
-        Span<Token> initial = stackalloc Token[128];
-        var buffer = new TokenBuffer(initial);
+        using var result = Process(sql, style, false);
+        return result.Difference;
+    }
+
+    public static Output Process(ReadOnlySpan<char> sql, Style style, bool materialize)
+    {
+        Span<Token> initial = stackalloc Token[Math.Min(64, sql.Length)];
+        var buffer = new TokenBuffer(initial, sql.Length);
         var renderer = new Renderer(sql, style, materialize);
         try
         {
             Lexer.Scan(sql, style.Dialect, ref buffer);
-            return renderer.Render(buffer.Items, out offset);
+            return renderer.Render(buffer.Items);
         }
-        finally { renderer.Dispose(); buffer.Dispose(); }
+        catch { renderer.Dispose(); throw; }
+        finally { buffer.Dispose(); }
     }
 }
 
 internal enum Layout { Statement, Expression, Columns, Constraint, Case }
 
-internal ref struct Renderer(string sql, Style style, bool materialize)
+internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materialize)
 {
-    private Output output = new(sql, materialize, style);
+    private readonly ReadOnlySpan<char> sql = source;
+    private readonly Lexer.Lexicon vocabulary = Lexer.For(style.Dialect);
+    private Output output = new(source, materialize, style);
+    private bool stopAtDifference = !materialize;
+    private bool analyzeJoins;
+    private bool hasLineComments;
 
-    public string Render(scoped Span<Token> tokens, out int offset)
+    public Output Render(scoped Span<Token> tokens)
     {
-        int activeBlock = -1;
+        int activeBlock = -1, blocks = 0, parentheses = 0;
         bool hasJoins = false;
         for (int i = 0; i < tokens.Length; i++)
         {
@@ -39,24 +50,31 @@ internal ref struct Renderer(string sql, Style style, bool materialize)
             if (style.Dialect == SqlDialect.TSql && tokens[i].Word is Word.Contextual or Word.Apply or Word.Partition or Word.Using or Word.Output or Word.Offset or Word.Throw)
                 tokens[i].Word = ContextualWord(tokens, i);
             hasJoins |= tokens[i].Word is Word.Join or Word.Apply;
+            hasLineComments |= tokens[i].Kind == Kind.LineComment;
             if (tokens[i].Word == Word.Case || tokens[i].Word == Word.Begin && OpensBlock(tokens, i))
             {
                 tokens[i].Pair = activeBlock;
                 activeBlock = i;
+                blocks++;
             }
             else if (tokens[i].Word == Word.End && activeBlock >= 0)
             {
                 int parent = tokens[activeBlock].Pair;
                 tokens[activeBlock].Pair = i;
                 activeBlock = parent;
+                blocks--;
             }
-            else if (tokens[i].Kind == Kind.Batch) activeBlock = -1;
+            else if (tokens[i].Kind == Kind.Batch) { activeBlock = -1; blocks = 0; }
+            if (tokens[i].Kind == Kind.Open) parentheses++;
+            else if (tokens[i].Kind == Kind.Close) parentheses--;
+            // At the recursion limit, run the full renderer so a later depth error
+            // still takes priority over any earlier style difference.
+            if (parentheses + blocks > 192) stopAtDifference = false;
         }
-        if (hasJoins && (style.ScopedJoins || style.JoinedColumnFirst)) JoinLayout.Analyze(sql, tokens, style);
+        analyzeJoins = hasJoins && (style.ScopedJoins || style.JoinedColumnFirst);
         Statements(tokens, 0, tokens.Length, 0, 0);
-        var result = output.Finish();
-        offset = output.Difference;
-        return result;
+        output.Finish();
+        return output;
     }
 
     private Word ContextualWord(scoped ReadOnlySpan<Token> tokens, int i)
@@ -88,10 +106,11 @@ internal ref struct Renderer(string sql, Style style, bool materialize)
             || next.Equals("conversation", StringComparison.OrdinalIgnoreCase));
     }
 
-    private void Statements(scoped ReadOnlySpan<Token> tokens, int start, int limitIndex, int indent, int depth)
+    private void Statements(scoped Span<Token> tokens, int start, int limitIndex, int indent, int depth)
     {
         while (start < limitIndex)
         {
+            if (stopAtDifference && output.Difference >= 0) return;
             int end = start;
             if (tokens[start].Kind is Kind.Batch or Kind.Directive || tokens[start].Kind is Kind.LineComment or Kind.BlockComment
                 && (start + 1 == limitIndex || tokens[start + 1].LineBefore)) end++;
@@ -106,6 +125,7 @@ internal ref struct Renderer(string sql, Style style, bool materialize)
                 // An inline comment belongs to the preceding statement.
                 if (end < limitIndex && tokens[end].Kind == Kind.LineComment && !tokens[end].LineBefore) end++;
             }
+            if (depth == 0 && analyzeJoins) JoinLayout.Analyze(sql, tokens, start, end, style);
             var range = tokens[start..end];
             var head = Head(range);
             int limit = head is Word.Create or Word.Alter or Word.Drop ? style.DdlLength
@@ -166,14 +186,27 @@ internal ref struct Renderer(string sql, Style style, bool materialize)
             && tokens[i + 1].Word is Word.Outer or Word.Join or Word.Apply);
     }
 
-    private void Region(scoped ReadOnlySpan<Token> tokens, int start, int end, int indent, int depth, Layout layout, bool expanded, bool newLine)
+    private void Region(scoped Span<Token> tokens, int start, int end, int indent, int depth, Layout layout, bool expanded, bool newLine)
     {
         if (start >= end) return;
         if (depth > 192) throw new SqlException("SQL nesting exceeds 192 levels.", tokens[start].Start);
         bool statement = layout == Layout.Statement;
-        if (statement && !expanded && style.ScopedJoins) expanded = HasScopedJoin(tokens, start, end);
+        if (statement && !expanded && analyzeJoins && style.ScopedJoins) expanded = HasScopedJoin(tokens, start, end);
+        bool measureClauses = expanded || statement && hasLineComments;
         bool cte = statement && Head(tokens[start..end]) == Word.With;
         bool declaration = style.Dialect == SqlDialect.TSql && style.DeclareAssignmentNewLine && statement && Head(tokens[start..end]) == Word.Declare;
+        if (!expanded && !cte && !declaration && layout is Layout.Statement or Layout.Expression or Layout.Columns
+            && CanWriteFlat(tokens[start..end]))
+        {
+            if (newLine) output.Line(indent);
+            for (int i = start; i < end; i++)
+            {
+                if (i > start && Lexer.Space(tokens[i - 1], tokens[i])) output.Inline(" ");
+                Emit(tokens, i, tokens[i].Word == Word.DataType && IsTypePosition(tokens, start, i, layout));
+                if (stopAtDifference && output.Difference >= 0) return;
+            }
+            return;
+        }
         int rail = 0, columnWidth = 0, typeWidth = 0;
         if (expanded && statement && style.RightAlign)
             for (int j = start; j < end; j = SkipGroup(tokens, j, end) + 1)
@@ -191,6 +224,7 @@ internal ref struct Renderer(string sql, Style style, bool materialize)
         bool longClause = false, between = false, cteNames = cte;
         for (int i = start; i < end; i++)
         {
+            if (stopAtDifference && output.Difference >= 0) return;
             Token t = tokens[i], prev = i > start ? tokens[i - 1] : default;
             if (expanded && layout == Layout.Columns && (i == start || prev.Kind == Kind.Comma) && IsColumn(t) && i + 1 < end)
             {
@@ -198,8 +232,8 @@ internal ref struct Renderer(string sql, Style style, bool materialize)
                 constraintIndex = lastType + 1;
                 constraintPad = typeWidth - Width(tokens[(i + 1)..constraintIndex]) + 1;
             }
-            int clause = statement ? Clause(tokens, i, start, end) : 0;
-            if (i >= clauseEnd || clause > 0 && i != clauseStart)
+            int clause = statement && measureClauses ? Clause(tokens, i, start, end) : 0;
+            if (measureClauses && i >= clauseEnd)
             {
                 clauseStart = i;
                 clauseEnd = SkipGroup(tokens, i, end) + 1;
@@ -218,7 +252,7 @@ internal ref struct Renderer(string sql, Style style, bool materialize)
                     commentColumn = TrailingCommentColumn(tokens, i, clauseEnd, continuation, indent + Math.Max(0, rail - clause), expanded && longClause);
                 }
             }
-            bool join = statement && (t.JoinDepth > 0 || JoinStart(tokens, i, start, end));
+            bool join = expanded && statement && (style.ScopedJoins ? t.JoinDepth > 0 : JoinStart(tokens, i, start, end));
             bool line = i == start && newLine;
             int margin = indent;
             if (expanded && clause > 0)
@@ -300,7 +334,16 @@ internal ref struct Renderer(string sql, Style style, bool materialize)
         }
     }
 
-    private void WriteBlock(scoped ReadOnlySpan<Token> tokens, int open, int close, int indent, int depth)
+    private static bool CanWriteFlat(ReadOnlySpan<Token> tokens)
+    {
+        // Groups and comments can introduce their own alignment or line breaks.
+        foreach (var t in tokens)
+            if (t.Kind is Kind.Open or Kind.LineComment or Kind.BlockComment or Kind.Batch or Kind.Directive ||
+                t.Word is Word.Case or Word.Begin || t.LineBefore && t.Kind == Kind.Literal) return false;
+        return true;
+    }
+
+    private void WriteBlock(scoped Span<Token> tokens, int open, int close, int indent, int depth)
     {
         Emit(tokens, open);
         int body = open + 1;
@@ -320,7 +363,7 @@ internal ref struct Renderer(string sql, Style style, bool materialize)
         Emit(tokens, close);
     }
 
-    private void WriteParentheses(scoped ReadOnlySpan<Token> tokens, int open, int indent, int depth, Layout layout, bool expandedTable, bool cteBody, bool insertList)
+    private void WriteParentheses(scoped Span<Token> tokens, int open, int indent, int depth, Layout layout, bool expandedTable, bool cteBody, bool insertList)
     {
         int close = tokens[open].Pair;
         var contents = tokens[(open + 1)..close];
@@ -335,7 +378,7 @@ internal ref struct Renderer(string sql, Style style, bool materialize)
             expanded = cteBody || width >= style.SubqueryLength || style.ScopedJoins && HasScopedJoin(tokens, open + 1, close);
         }
         else if (layout == Layout.Columns) expanded = expandedTable;
-        else if (layout == Layout.Constraint) expanded = exceedsLine || contents.ContainsComma();
+        else if (layout == Layout.Constraint) expanded = exceedsLine || TokenRanges.ContainsComma(contents);
         else if (insertList)
         {
             expanded = exceedsLine;
@@ -402,7 +445,7 @@ internal ref struct Renderer(string sql, Style style, bool materialize)
         return false;
     }
 
-    private ReadOnlySpan<char> Text(Token t) => sql.AsSpan(t.Start, t.Length);
+    private readonly ReadOnlySpan<char> Text(Token t) => sql.Slice(t.Start, t.Length);
 
     private bool IsTryCatch(Token t) => Text(t).Equals("try", StringComparison.OrdinalIgnoreCase) || Text(t).Equals("catch", StringComparison.OrdinalIgnoreCase);
 
@@ -417,13 +460,16 @@ internal ref struct Renderer(string sql, Style style, bool materialize)
         }
         if (t.Kind == Kind.Batch)
         {
-            output.Cased(text[..2], style.BatchCase ?? style.Keywords);
+            output.Inline((style.BatchCase ?? style.Keywords) switch { LetterCase.Upper => "GO", LetterCase.Lower => "go", _ => text[..2] });
             output.Write(text[2..]);
             return;
         }
         if (t.Word == Word.None || i > 0 && (tokens[i - 1].Kind == Kind.Dot || t.Word is Word.Function or Word.DataType && tokens[i - 1].Word is Word.Table or Word.Into)
             || i + 1 < tokens.Length && tokens[i + 1].Kind == Kind.Dot)
-        { output.Write(text); return; }
+        {
+            output.CopyToken(text, t.Start, t.Kind is Kind.Literal or Kind.Quoted or Kind.BlockComment or Kind.Adjacent);
+            return;
+        }
         bool call = i + 1 < tokens.Length && tokens[i + 1].Kind == Kind.Open;
         var casing = t.Word switch
         {
@@ -434,7 +480,8 @@ internal ref struct Renderer(string sql, Style style, bool materialize)
             Word.DataType => LetterCase.Preserve,
             _ => style.Keywords
         };
-        output.Cased(text, casing);
+        if (casing == LetterCase.Preserve) output.CopyToken(text, t.Start);
+        else output.Inline(vocabulary.Cased(t.Spelling, casing));
     }
 
     private bool IsTypePosition(scoped ReadOnlySpan<Token> tokens, int start, int i, Layout layout)

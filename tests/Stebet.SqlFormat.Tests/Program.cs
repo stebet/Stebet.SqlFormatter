@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using Stebet.SqlFormat;
 
@@ -6,7 +5,7 @@ var style = new Style();
 var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures");
 if (args is ["--benchmark"])
 {
-    Benchmark();
+    Benchmarks.Run(fixtures);
     return 0;
 }
 
@@ -251,6 +250,41 @@ Test("Malformed input stays intact and errors win over drift", () => InDirectory
     Equal("select 1;", File.ReadAllText(good));
 }));
 
+Test("Pooled output matches string output without per-call allocations", () =>
+{
+    string input = string.Concat(Enumerable.Repeat("select a.id from A a join B b on a.id=b.id;\n", 50));
+    string expected = SqlFormatter.Format(input, style);
+    for (int i = 0; i < 5; i++) Check();
+    long before = GC.GetAllocatedBytesForCurrentThread();
+    for (int i = 0; i < 10; i++) Check();
+    Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+
+    void Check()
+    {
+        using var change = SqlFormatter.Process(input, style, true);
+        if (change.Difference < 0 || !change.Text.SequenceEqual(expected)) throw new Exception("Pooled output differs.");
+        if (SqlFormatter.FirstDifference(expected, style) != -1) throw new Exception("Formatted input should be clean.");
+    }
+});
+
+Test("Dirty prefix preserves later errors and pooled Unicode file round trips", () => InDirectory(dir =>
+{
+    string path = Path.Combine(dir, "large.sql");
+    string input = string.Concat(Enumerable.Repeat("select N'雪🌿', [MiX];\n", 250));
+    string expected = SqlFormatter.Format(input, style);
+    foreach (var encoding in new Encoding[] { new UTF8Encoding(false, true), Encoding.Unicode, Encoding.BigEndianUnicode, Encoding.UTF32, new UTF32Encoding(true, true) })
+    {
+        File.WriteAllText(path, input, encoding);
+        Equal(0, Cli.Run(["format", path], TextWriter.Null, Console.Error));
+        byte[] expectedBytes = [.. encoding.Preamble, .. encoding.GetBytes(expected)];
+        Equal(true, File.ReadAllBytes(path).AsSpan().SequenceEqual(expectedBytes));
+    }
+    File.WriteAllText(path, "select 1;\nselect " + new string('(', 200) + "1" + new string(')', 200));
+    Equal(2, Cli.Run(["lint", path], TextWriter.Null, TextWriter.Null));
+    File.WriteAllText(path, "select 1;\nselect 'unterminated");
+    Equal(2, Cli.Run(["lint", path], TextWriter.Null, TextWriter.Null));
+}));
+
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
 
@@ -276,29 +310,4 @@ static void InDirectory(Action<string> action)
     var temp = Directory.CreateTempSubdirectory("sqlformat-tests-");
     try { action(temp.FullName); }
     finally { temp.Delete(recursive: true); }
-}
-
-void Benchmark()
-{
-    var corpus = string.Join("\n", Directory.GetFiles(fixtures, "*.input.sql").Order().Select(File.ReadAllText));
-    string dirty = string.Concat(Enumerable.Repeat(corpus + "\n", 64));
-    string clean = SqlFormatter.Format(dirty, style);
-    Equal(-1, SqlFormatter.FirstDifference(clean, style));
-    Measure("lint clean", clean, () => SqlFormatter.FirstDifference(clean, style));
-    Measure("lint dirty", dirty, () => SqlFormatter.FirstDifference(dirty, style));
-    Measure("format dirty", dirty, () => SqlFormatter.Format(dirty, style).Length);
-}
-
-static void Measure(string name, string input, Func<int> run)
-{
-    var warmup = Stopwatch.StartNew();
-    while (warmup.ElapsedMilliseconds < 500) run();
-    const int iterations = 400;
-    var start = Stopwatch.GetTimestamp();
-    long before = GC.GetAllocatedBytesForCurrentThread();
-    for (int i = 0; i < iterations; i++) run();
-    long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-    var elapsed = Stopwatch.GetElapsedTime(start);
-    double mib = Encoding.UTF8.GetByteCount(input) * (double)iterations / (1024 * 1024);
-    Console.WriteLine($"{name,-14} {input.Length,9:N0} chars  {mib / elapsed.TotalSeconds,7:F1} MiB/s  {bytes / iterations,10:N0} B/op");
 }

@@ -5,19 +5,19 @@ namespace Stebet.SqlFormat;
 
 internal static class JoinLayout
 {
-    public static void Analyze(string sql, Span<Token> tokens, Style style)
+    public static void Analyze(ReadOnlySpan<char> sql, Span<Token> tokens, int start, int limit, Style style)
     {
         // Each FROM starts its own alias scope. Skip nested queries here; the outer
         // loop visits their FROM independently, including inside a derived table.
-        for (int from = 0; from < tokens.Length; from++)
+        for (int from = start; from < limit; from++)
             if (tokens[from].Word == Word.From && !DistinctFrom(tokens, from))
-                AnalyzeFrom(sql, tokens, from + 1, style);
+                AnalyzeFrom(sql, tokens, from + 1, limit, style);
     }
 
-    private static void AnalyzeFrom(string sql, Span<Token> tokens, int start, Style style)
+    private static void AnalyzeFrom(ReadOnlySpan<char> sql, Span<Token> tokens, int start, int limit, Style style)
     {
         int end = start, joins = 0;
-        for (; end < tokens.Length; end++)
+        for (; end < limit; end++)
         {
             var token = tokens[end];
             if (token.Kind is Kind.Semi or Kind.Close or Kind.Batch or Kind.Directive ||
@@ -43,12 +43,12 @@ internal static class JoinLayout
         Span<Relation> slots = capacity <= 32 ? stackalloc Relation[capacity]
             : (rented = ArrayPool<Relation>.Shared.Rent(capacity)).AsSpan(0, capacity);
         slots.Clear();
-        var scope = new Relations(sql, slots, style.Dialect);
+        var scope = new Relations(sql, tokens, slots, style.Dialect);
         try
         {
             int intro = NextJoin(tokens, start, end);
             int root = RelationName(tokens, start, intro);
-            if (root >= 0) scope.Add(tokens[root], 0);
+            if (root >= 0) scope.Add(root, 0);
             while (intro < end)
             {
                 int op = intro;
@@ -70,7 +70,7 @@ internal static class JoinLayout
                         OrientComparison(sql, tokens, on, i, next, tokens[name], scope);
                 }
                 tokens[intro].JoinDepth = depth;
-                if (name >= 0) scope.Add(tokens[name], depth);
+                if (name >= 0) scope.Add(name, depth);
                 intro = next;
             }
         }
@@ -122,7 +122,7 @@ internal static class JoinLayout
         return name;
     }
 
-    private static void OrientComparison(string sql, Span<Token> tokens, int on, int op, int end, Token joined, Relations scope)
+    private static void OrientComparison(ReadOnlySpan<char> sql, Span<Token> tokens, int on, int op, int end, Token joined, Relations scope)
     {
         // Swap only complete, qualified column operands bounded by predicate syntax.
         // Never move comments, scalar expressions, or references from a nested SELECT.
@@ -136,7 +136,7 @@ internal static class JoinLayout
         if (before.Word is not (Word.On or Word.And or Word.Or) && before.Kind != Kind.Open) return;
         if (right + 1 < end && tokens[right + 1].Word is not (Word.And or Word.Or) && tokens[right + 1].Kind != Kind.Close) return;
         if (scope.Depth(tokens[op - 3]) < 0 || !scope.SameName(tokens[right - 2], joined)) return;
-        var comparison = sql.AsSpan(tokens[op].Start, tokens[op].Length);
+        var comparison = sql.Slice(tokens[op].Start, tokens[op].Length);
         if (comparison is not ("=" or "<>" or "!=" or "<" or ">" or "<=" or ">=" or "!<" or "!>")) return;
 
         int width = tokens[left].FlatEnd - tokens[left].Length;
@@ -153,15 +153,17 @@ internal static class JoinLayout
         }
     }
 
-    private struct Relation { public Token Name; public int Depth; }
+    private readonly record struct Relation(int NameIndexPlusOne, int Depth);
 
-    // Empty slots have a zero-length name. A small join tree lives entirely on the stack.
-    private readonly ref struct Relations(string sql, Span<Relation> storage, SqlDialect dialect)
+    // A zero index denotes an empty slot. Names already live in the token buffer.
+    private readonly ref struct Relations(ReadOnlySpan<char> source, ReadOnlySpan<Token> names, Span<Relation> storage, SqlDialect dialect)
     {
         private readonly Span<Relation> slots = storage;
+        private readonly ReadOnlySpan<char> sql = source;
+        private readonly ReadOnlySpan<Token> tokens = names;
         private ReadOnlySpan<char> Name(Token token, out char delimiter)
         {
-            var name = sql.AsSpan(token.Start, token.Length);
+            var name = sql.Slice(token.Start, token.Length);
             delimiter = token.Kind == Kind.Quoted ? name[^1] : '\0';
             return delimiter == '\0' ? name : name[(name[0] is 'U' or 'u' ? 3 : 1)..^1];
         }
@@ -175,6 +177,8 @@ internal static class JoinLayout
         {
             var x = Name(a, out char xd);
             var y = Name(b, out char yd);
+            if (xd == yd)
+                return x.Equals(y, dialect == SqlDialect.Standard && xd != '\0' ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
             int i = 0, j = 0;
             while (i < x.Length && j < y.Length)
                 if (Next(x, ref i, xd) != Next(y, ref j, yd)) return false;
@@ -186,14 +190,14 @@ internal static class JoinLayout
             uint hash = 2166136261;
             for (int i = 0; i < name.Length;) hash = unchecked((hash ^ Next(name, ref i, delimiter)) * 16777619);
             int mask = slots.Length - 1, index = (int)hash & mask;
-            while (slots[index].Name.Length != 0 && !SameName(slots[index].Name, token)) index = (index + 1) & mask;
+            while (slots[index].NameIndexPlusOne != 0 && !SameName(tokens[slots[index].NameIndexPlusOne - 1], token)) index = (index + 1) & mask;
             return index;
         }
-        public void Add(Token name, int depth) => slots[Slot(name)] = new Relation { Name = name, Depth = depth };
+        public void Add(int index, int depth) => slots[Slot(tokens[index])] = new(index + 1, depth);
         public int Depth(Token name)
         {
             var entry = slots[Slot(name)];
-            return entry.Name.Length == 0 ? -1 : entry.Depth;
+            return entry.NameIndexPlusOne == 0 ? -1 : entry.Depth;
         }
     }
 }

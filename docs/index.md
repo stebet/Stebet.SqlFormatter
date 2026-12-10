@@ -43,3 +43,5 @@ The built-in style takes its casing, alignment and collapse thresholds from the 
 ## SQL file handling
 
 UTF-8 files may include a byte-order mark. UTF-16 and UTF-32 files require one. Formatting preserves encoding and BOM, rejects invalid byte sequences and unterminated literals, and replaces each changed file from a temporary file in the same directory. Directory traversal skips reparse points.
+
+For measured file-processing times and allocation costs, see the [performance report](performance.md).
