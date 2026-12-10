@@ -7,7 +7,7 @@ A dependency-free .NET 11 command-line formatter and style linter for standard S
 Download the **nuget-tool** artifact from a successful GitHub Actions run, extract its packages into a directory, and install from that directory with the .NET 11 SDK.
 
 ```console
-dotnet tool install --global Stebet.SqlFormatter --source ./packages
+dotnet tool install --global Stebet.SqlFormatter --configfile ./packages/NuGet.Config
 sqlformat --help
 ```
 
@@ -41,7 +41,7 @@ To create a local package feed, pack the selector and fallback, then pack your h
 ```console
 dotnet pack src/Stebet.SqlFormat -c Release -o artifacts/packages
 dotnet pack src/Stebet.SqlFormat -c Release -r win-x64 -o artifacts/packages
-dotnet tool install --tool-path artifacts/tools --source ./artifacts/packages Stebet.SqlFormatter
+dotnet tool install --tool-path artifacts/tools --add-source ./artifacts/packages Stebet.SqlFormatter
 ```
 
 The test executable checks paired SQL fixtures, second-pass stability, and CLI behavior. The benchmark reports in-memory throughput and managed allocations after warmup. GitHub Actions runs the tests, reports formatter line and branch coverage, and builds the tool package set. [SQL fixtures](tests/Stebet.SqlFormat.Tests/Fixtures) · [CI workflow](.github/workflows/ci.yml)

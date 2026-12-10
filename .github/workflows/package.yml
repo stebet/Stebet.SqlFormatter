@@ -59,8 +59,11 @@ jobs:
           dotnet pack $env:PROJECT -c Release -r $env:RID -o artifacts/native-package
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item artifacts/native-package/*.nupkg artifacts/feed
-          dotnet tool install Stebet.SqlFormatter --source ./artifacts/feed --tool-path artifacts/tools
+          Copy-Item .github/tool-feed.config artifacts/feed/NuGet.Config
+          dotnet tool install Stebet.SqlFormatter --configfile artifacts/feed/NuGet.Config --tool-path artifacts/tools
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $payload = Get-ChildItem artifacts/tools/.store -Recurse -Filter DotnetToolSettings.xml | Where-Object { $_.Directory.Name -eq $env:RID }
+          if (!$payload) { throw "Installer did not select the native $env:RID implementation." }
           & ./artifacts/tools/sqlformat lint tests/Stebet.SqlFormat.Tests/Fixtures/join-tree.expected.sql
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $publish = "src/Stebet.SqlFormat/bin/Release/net11.0/$env:RID/publish"
@@ -80,6 +83,7 @@ jobs:
     needs: native
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: packages-*
@@ -99,8 +103,9 @@ jobs:
           foreach ($entry in $settings.DotNetCliTool.RuntimeIdentifierPackages.RuntimeIdentifierPackage) {
             if (!(Test-Path -LiteralPath "packages/$($entry.Id).$version.nupkg")) { throw "Missing $($entry.Id)" }
           }
+          Copy-Item .github/tool-feed.config packages/NuGet.Config
       - uses: actions/upload-artifact@v4
         with:
           name: nuget-tool
-          path: packages/*.nupkg
+          path: packages/
           if-no-files-found: error
