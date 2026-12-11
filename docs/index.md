@@ -18,6 +18,8 @@ sql_tsql_batch_separator_case = upper
 
 ## Rule categories
 
+These rules also run on SQL additional files in Roslyn projects. [Analyzer and code fix setup](roslyn.md)
+
 | Category | Settings or behavior |
 | --- | --- |
 | [Casing and spacing](casing.md) | Keyword, function and type casing |

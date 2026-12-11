@@ -208,6 +208,6 @@ internal readonly ref struct SqlFile(ReadOnlySpan<char> text, Encoding encoding,
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(path));
             File.Replace(temp, path, null);
         }
-        finally { File.Delete(temp); }
+        catch { File.Delete(temp); throw; }
     }
 }

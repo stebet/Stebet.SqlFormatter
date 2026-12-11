@@ -4,6 +4,39 @@ using Stebet.SqlFormat;
 
 internal static class Benchmarks
 {
+    public static void RunDirectory(string directory)
+    {
+        var configuration = new Configuration();
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false,
+            AttributesToSkip = FileAttributes.ReparsePoint, MatchCasing = MatchCasing.CaseInsensitive };
+        var files = Directory.EnumerateFiles(Path.GetFullPath(directory), "*.sql", options).Order(StringComparer.Ordinal).Select(path =>
+        {
+            string input = File.ReadAllText(path);
+            var style = configuration.Resolve(path);
+            string clean = SqlFormatter.Format(input, style);
+            if (SqlFormatter.FirstDifference(clean, style) >= 0) throw new InvalidDataException($"Unstable output for {path}");
+            return (Input: input, Clean: clean, Style: style);
+        }).ToArray();
+        if (files.Length == 0) throw new InvalidDataException("The benchmark directory contains no SQL files.");
+        Console.WriteLine($"{files.Length} files. One operation processes the whole directory in memory.");
+        long originalBytes = files.Sum(f => (long)Encoding.UTF8.GetByteCount(f.Input));
+        long cleanBytes = files.Sum(f => (long)Encoding.UTF8.GetByteCount(f.Clean));
+        Measure("original lint", originalBytes, () => Sweep(clean: false, format: false), 12);
+        Measure("clean lint", cleanBytes, () => Sweep(clean: true, format: false), 12);
+        Measure("original pooled format", originalBytes, () => Sweep(clean: false, format: true), 12);
+
+        int Sweep(bool clean, bool format)
+        {
+            int differences = 0;
+            foreach (var file in files)
+            {
+                using var result = SqlFormatter.Process(clean ? file.Clean : file.Input, file.Style, format);
+                if (result.Difference >= 0) differences++;
+            }
+            return differences;
+        }
+    }
+
     public static void Run(string fixtures)
     {
         var style = new Style();
@@ -49,7 +82,7 @@ internal static class Benchmarks
         });
     }
 
-    private static void Measure(string name, int bytes, Func<int> run, int iterations = 75)
+    private static void Measure(string name, long bytes, Func<int> run, int iterations = 75)
     {
         var warmup = Stopwatch.StartNew();
         while (warmup.ElapsedMilliseconds < 300) run();

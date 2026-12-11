@@ -21,8 +21,8 @@ internal static class SqlFormatter
         var renderer = new Renderer(sql, style, materialize);
         try
         {
-            Lexer.Scan(sql, style.Dialect, ref buffer);
-            return renderer.Render(buffer.Items);
+            var (prepareLayout, hasLineComments) = Lexer.Scan(sql, style.Dialect, ref buffer);
+            return renderer.Render(buffer.Items, prepareLayout, hasLineComments);
         }
         catch { renderer.Dispose(); throw; }
         finally { buffer.Dispose(); }
@@ -40,7 +40,16 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
     private bool analyzeJoins;
     private bool hasLineComments;
 
-    public Output Render(scoped Span<Token> tokens)
+    public Output Render(scoped Span<Token> tokens, bool prepareLayout, bool lineComments)
+    {
+        hasLineComments = lineComments;
+        if (prepareLayout) PrepareLayout(tokens);
+        Statements(tokens, 0, tokens.Length, 0, 0);
+        output.Finish();
+        return output;
+    }
+
+    private void PrepareLayout(scoped Span<Token> tokens)
     {
         int activeBlock = -1, blocks = 0, parentheses = 0;
         bool hasJoins = false;
@@ -48,9 +57,12 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
         {
             // These grammar words can also be case-sensitive, unquoted object names.
             if (style.Dialect == SqlDialect.TSql && tokens[i].Word is Word.Contextual or Word.Apply or Word.Partition or Word.Using or Word.Output or Word.Offset or Word.Throw)
+            {
                 tokens[i].Word = ContextualWord(tokens, i);
+                if (i + 1 < tokens.Length && tokens[i + 1].Kind == Kind.Open)
+                    tokens[i + 1].SpaceBefore = Lexer.Space(tokens[i], tokens[i + 1]);
+            }
             hasJoins |= tokens[i].Word is Word.Join or Word.Apply;
-            hasLineComments |= tokens[i].Kind == Kind.LineComment;
             if (tokens[i].Word == Word.Case || tokens[i].Word == Word.Begin && OpensBlock(tokens, i))
             {
                 tokens[i].Pair = activeBlock;
@@ -72,9 +84,6 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
             if (parentheses + blocks > 192) stopAtDifference = false;
         }
         analyzeJoins = hasJoins && (style.ScopedJoins || style.JoinedColumnFirst);
-        Statements(tokens, 0, tokens.Length, 0, 0);
-        output.Finish();
-        return output;
     }
 
     private Word ContextualWord(scoped ReadOnlySpan<Token> tokens, int i)
@@ -276,7 +285,7 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
             if (newLine) output.Line(indent);
             for (int i = start; i < end; i++)
             {
-                if (i > start && Lexer.Space(tokens[i - 1], tokens[i])) output.Inline(" ");
+                if (i > start && tokens[i].SpaceBefore) output.Inline(" ");
                 Emit(tokens, i, tokens[i].Word == Word.DataType && IsTypePosition(tokens, start, i, layout));
                 if (stopAtDifference && output.Difference >= 0) return;
             }
@@ -369,7 +378,7 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
             bool expandedTable = tableBody && expanded;
             if (expandedTable) { line = true; margin = indent; }
             if (line) output.Line(margin);
-            else if (i > start && Lexer.Space(prev, t))
+            else if (i > start && t.SpaceBefore)
             {
                 int padding = layout == Layout.Columns && (i == start + 1 || i >= start + 2 && tokens[i - 2].Kind == Kind.Comma) && IsColumn(prev)
                     ? columnWidth - prev.Length + 1 : i == constraintIndex ? constraintPad : 1;
@@ -503,7 +512,7 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
         int row = start, indent = firstIndent, column = 0, count = 0;
         for (int i = start; i < end; i = SkipGroup(tokens, i, end) + 1)
         {
-            if (tokens[i].Kind is Kind.Quoted or Kind.Literal or Kind.BlockComment && Text(tokens[i]).ContainsAny('\n', '\r')) return 0;
+            if (tokens[i].Kind is Kind.Quoted or Kind.Literal or Kind.BlockComment && Text(tokens[i]).IndexOfAny('\n', '\r') >= 0) return 0;
             if (wrap && i > start && tokens[i - 1].Kind == Kind.Comma && tokens[i].Kind != Kind.LineComment)
             { row = i; indent = continuation; }
             if (tokens[i].Kind != Kind.LineComment) continue;

@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <AssemblyName>sqlformat</AssemblyName>
     <PackAsTool>true</PackAsTool>
@@ -18,6 +19,7 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Stebet.SqlFormat.Core/Stebet.SqlFormat.Core.csproj" />
     <None Include="../../README.md" Pack="true" PackagePath="/" />
     <InternalsVisibleTo Include="Stebet.SqlFormat.Tests" />
   </ItemGroup>

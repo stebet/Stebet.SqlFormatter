@@ -1,8 +1,12 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Stebet.SqlFormat/Stebet.SqlFormat.csproj" />
+    <Project Path="src/Stebet.SqlFormat.Core/Stebet.SqlFormat.Core.csproj" />
+    <Project Path="src/Stebet.SqlFormat.Analyzers/Stebet.SqlFormat.Analyzers.csproj" />
+    <Project Path="src/Stebet.SqlFormat.CodeFixes/Stebet.SqlFormat.CodeFixes.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Stebet.SqlFormat.Tests/Stebet.SqlFormat.Tests.csproj" />
+    <Project Path="tests/Stebet.SqlFormat.Analyzers.Tests/Stebet.SqlFormat.Analyzers.Tests.csproj" />
   </Folder>
 </Solution>

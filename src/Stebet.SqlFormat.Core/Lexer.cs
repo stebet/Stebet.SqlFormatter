@@ -1,5 +1,8 @@
 using System.Buffers;
+#if !NETSTANDARD2_0
 using System.Collections.Frozen;
+using AsciiChar = System.Char;
+#endif
 
 namespace Stebet.SqlFormat;
 
@@ -23,10 +26,13 @@ internal enum Word : byte
 internal struct Token
 {
     public int Start, Length, Pair, FlatEnd, JoinDepth;
-    public ushort Spelling;
+    private ushort flags;
+    private const ushort NewLine = 0x8000, LeadingSpace = 0x4000;
+    public ushort Spelling { readonly get => (ushort)(flags & 0x3fff); init => flags = value; }
+    public bool LineBefore { readonly get => (flags & NewLine) != 0; set => flags = value ? (ushort)(flags | NewLine) : (ushort)(flags & ~NewLine); }
+    public bool SpaceBefore { readonly get => (flags & LeadingSpace) != 0; set => flags = value ? (ushort)(flags | LeadingSpace) : (ushort)(flags & ~LeadingSpace); }
     public Kind Kind;
     public Word Word;
-    public bool LineBefore;
     public readonly int End => Start + Length;
 }
 
@@ -41,11 +47,13 @@ internal ref struct TokenBuffer(Span<Token> initial, int sourceLength)
     private Token[]? rented;
     private int count;
     public readonly Span<Token> Items => storage[..count];
+    public readonly int Count => count;
+    public readonly ref Token this[int index] => ref storage[index];
 
-    public void Add(Token token)
+    public ref Token Append(int start)
     {
-        if (count == storage.Length) Grow(token.Start);
-        storage[count++] = token;
+        if (count == storage.Length) Grow(start);
+        return ref storage[count++];
     }
 
     private void Grow(int consumed)
@@ -69,20 +77,46 @@ internal static class Lexer
     internal readonly record struct Lexeme(Word Word, ushort Spelling);
     internal sealed class Lexicon
     {
-        public FrozenDictionary<string, Lexeme>.AlternateLookup<ReadOnlySpan<char>> Words { get; }
+#if NETSTANDARD2_0
+        private readonly KeyValuePair<string, Lexeme>[] sortedWords;
+        public bool TryGetValue(ReadOnlySpan<char> name, out Lexeme value)
+        {
+            int low = 0, high = sortedWords.Length - 1;
+            while (low <= high)
+            {
+                int middle = low + ((high - low) >> 1);
+                var entry = sortedWords[middle];
+                int order = name.CompareTo(entry.Key.AsSpan(), StringComparison.OrdinalIgnoreCase);
+                if (order == 0) { value = entry.Value; return true; }
+                if (order < 0) high = middle - 1;
+                else low = middle + 1;
+            }
+            value = default;
+            return false;
+        }
+#else
+        private readonly FrozenDictionary<string, Lexeme>.AlternateLookup<ReadOnlySpan<char>> wordsByName;
+        public bool TryGetValue(ReadOnlySpan<char> name, out Lexeme value) => wordsByName.TryGetValue(name, out value);
+#endif
         private readonly (string Upper, string Lower)[] spellings;
 
         public Lexicon(Dictionary<string, Word> words)
         {
             spellings = new (string, string)[words.Count];
             var entries = new Dictionary<string, Lexeme>(words.Count, StringComparer.OrdinalIgnoreCase);
-            foreach (var (name, word) in words)
+            foreach (var entry in words)
             {
-                ushort id = checked((ushort)entries.Count);
+                string name = entry.Key;
+                if (entries.Count >= 0x4000) throw new InvalidOperationException("Vocabulary exceeds token spelling capacity.");
+                ushort id = (ushort)entries.Count;
                 spellings[id] = (name.ToUpperInvariant(), name.ToLowerInvariant());
-                entries.Add(name, new(word, id));
+                entries.Add(name, new(entry.Value, id));
             }
-            Words = entries.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase).GetAlternateLookup<ReadOnlySpan<char>>();
+#if NETSTANDARD2_0
+            sortedWords = entries.OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase).ToArray();
+#else
+            wordsByName = entries.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase).GetAlternateLookup<ReadOnlySpan<char>>();
+#endif
         }
 
         public string Cased(ushort id, LetterCase casing) => casing == LetterCase.Upper ? spellings[id].Upper : spellings[id].Lower;
@@ -99,6 +133,13 @@ internal static class Lexer
 
     public static Lexicon For(SqlDialect dialect) => dialect == SqlDialect.TSql ? TSql.Vocabulary : Standard.Vocabulary;
 
+    private static Word[] AllWords() =>
+#if NETSTANDARD2_0
+        (Word[])Enum.GetValues(typeof(Word));
+#else
+        Enum.GetValues<Word>();
+#endif
+
     private static Lexicon BuildStandard()
     {
         var words = new Dictionary<string, Word>(StringComparer.OrdinalIgnoreCase);
@@ -109,7 +150,7 @@ internal static class Lexer
         Add("ADD ANY ASC AUTHORIZATION BEGIN BOTH CASCADE COLLATE COLUMN COMMIT CORRESPONDING CURRENT CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP CURRENT_USER DAY DECLARE DESC DISTINCT DOUBLE ELSEIF ESCAPE EVERY FALSE FILTER FIRST FOLLOWING FOR GRANT HOUR IDENTITY IF INTERVAL IS KEY LAST LATERAL LEADING LIKE LOCALTIME LOCALTIMESTAMP MATCH MATCHED MINUTE MONTH NEXT NOT NULLS OF ONLY PARTIAL PRECEDING PRECISION RANGE READ REFERENCES RESTRICT RETURNING REVOKE ROLLBACK ROW ROWS SCHEMA SECOND SESSION_USER SIMILAR SOME START SYMMETRIC THEN TIES TO TRAILING TRANSACTION TRIGGER TRUE TRUNCATE UNBOUNDED UNKNOWN USER VARYING VIEW WHEN WHILE WITHIN WITHOUT YEAR ZONE", Word.Keyword);
         Add("ABS AVG CARDINALITY CAST CEIL CEILING CHAR_LENGTH CHARACTER_LENGTH COALESCE COUNT CUME_DIST DENSE_RANK EXP EXTRACT FIRST_VALUE FLOOR GROUPING LAG LAST_VALUE LEAD LOWER MAX MIN MOD NULLIF OCTET_LENGTH OVERLAY PERCENT_RANK POSITION POWER RANK ROW_NUMBER SQRT SUBSTRING SUM TRANSLATE TRIM UPPER", Word.Function);
         Add("ARRAY BIGINT BINARY BLOB BOOLEAN CHAR CHARACTER CLOB DATE DEC DECIMAL FLOAT INT INTEGER NCHAR NUMERIC REAL SMALLINT TIME TIMESTAMP VARBINARY VARCHAR", Word.DataType);
-        foreach (Word word in Enum.GetValues<Word>())
+        foreach (Word word in AllWords())
         {
             if (word is Word.Select or Word.From or Word.Where or Word.Having or Word.Group or Word.Order or Word.By or Word.With
                 or Word.Union or Word.All or Word.Except or Word.Intersect or Word.Join or Word.Left or Word.Right or Word.Inner
@@ -129,23 +170,24 @@ internal static class Lexer
         var words = new Dictionary<string, Word>(StringComparer.OrdinalIgnoreCase);
         void Add(string list, Word kind)
         {
-            foreach (string name in list.Split(' ', StringSplitOptions.RemoveEmptyEntries)) words[name] = kind;
+            foreach (string name in list.Split([' '], StringSplitOptions.RemoveEmptyEntries)) words[name] = kind;
         }
         Add("ADD ANY ASC AUTHORIZATION BACKUP BREAK BROWSE BULK CASCADE CHECKPOINT CLUSTERED CLOSE COLLATE COLUMN COMMIT COMPUTE CONTAINS CONTAINSTABLE CONTINUE CURRENT CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP CURRENT_USER CURSOR DATABASE DBCC DEALLOCATE DENY DESC DISK DISTRIBUTED DOUBLE DUMP ERRLVL ESCAPE EXIT EXTERNAL FILE FILLFACTOR FOR FREETEXT FREETEXTTABLE FUNCTION GOTO GRANT HOLDLOCK IDENTITY IDENTITY_INSERT IDENTITYCOL INDEX IS KEY KILL LIKE LINENO LOAD NATIONAL NOCHECK NONCLUSTERED NOT OF OFF OFFSETS OPEN OPENDATASOURCE OPENQUERY OPENROWSET OPENXML PERCENT PIVOT PLAN PRECISION PROC PROCEDURE PUBLIC RAISERROR READ READTEXT RECONFIGURE REFERENCES REPLICATION RESTORE RESTRICT REVERT REVOKE ROLLBACK ROWCOUNT ROWGUIDCOL RULE SAVE SCHEMA SECURITYAUDIT SEMANTICKEYPHRASETABLE SEMANTICSIMILARITYDETAILSTABLE SEMANTICSIMILARITYTABLE SESSION_USER SETUSER SHUTDOWN SOME STATISTICS SYSTEM_USER TABLESAMPLE TEXTSIZE TO TRAN TRANSACTION TRIGGER TRUNCATE TSEQUAL UNPIVOT UPDATETEXT USER VARYING VIEW WAITFOR WRITETEXT", Word.Keyword);
         Add("TRY CATCH NOCOUNT XACT_ABORT WITHIN", Word.Contextual);
         Add("ABS ACOS APP_NAME ASCII ASIN ATAN ATN2 AVG CAST CEILING CHAR CHARINDEX CHOOSE COALESCE CONCAT CONCAT_WS COUNT COUNT_BIG CURRENT_DATE CURRENT_TIME CUME_DIST DATALENGTH DATEADD DATEDIFF DATEDIFF_BIG DATEFROMPARTS DATENAME DATEPART DATETRUNC DAY DENSE_RANK EOMONTH EXP FIRST_VALUE FLOOR FORMAT GETDATE GETUTCDATE GREATEST GROUPING HASHBYTES IIF ISDATE ISJSON ISNULL ISNUMERIC JSON_QUERY JSON_VALUE LAG LAST_VALUE LEAD LEAST LEN LOG LOWER LTRIM MAX MIN MONTH NEWID NEWSEQUENTIALID NTILE NULLIF OBJECT_ID PATINDEX POWER QUOTENAME RANK REPLACE REPLICATE REVERSE ROUND ROW_NUMBER RTRIM SCOPE_IDENTITY SIGN SPACE SQRT STDEV STR STRING_AGG STRING_SPLIT STUFF SUBSTRING SUM SYSDATETIME SYSDATETIMEOFFSET SYSUTCDATETIME TRANSLATE TRIM TRY_CAST UPPER YEAR", Word.Function);
         Add("CONVERT TRY_CONVERT ASCII CHECKSUM BINARY_CHECKSUM COMPRESS DECOMPRESS DATABASEPROPERTYEX DB_ID DB_NAME ERROR_LINE ERROR_MESSAGE ERROR_NUMBER ERROR_PROCEDURE ERROR_SEVERITY ERROR_STATE FILEGROUP_NAME FLOOR HOST_NAME IDENT_CURRENT IDENT_INCR IDENT_SEED INDEXPROPERTY IS_MEMBER IS_ROLEMEMBER IS_SRVROLEMEMBER JSON_ARRAY JSON_MODIFY JSON_OBJECT JSON_QUERY JSON_VALUE LEFT LOG10 OBJECT_DEFINITION OBJECT_NAME OBJECT_SCHEMA_NAME OPENJSON PARSENAME PATINDEX PI RAND REVERSE RIGHT SERVERPROPERTY SESSION_CONTEXT SIGN SQL_VARIANT_PROPERTY STRING_ESCAPE SUSER_ID SUSER_NAME SUSER_SNAME SWITCHOFFSET TODATETIMEOFFSET UNICODE USER_ID USER_NAME", Word.Function);
         Add("BIGINT BINARY BIT CHAR DATE DATETIME DATETIME2 DATETIMEOFFSET DEC DECIMAL FLOAT GEOGRAPHY GEOMETRY HIERARCHYID IMAGE INT INTEGER MONEY NCHAR NTEXT NUMERIC NVARCHAR REAL SMALLDATETIME SMALLINT SMALLMONEY SQL_VARIANT SYSNAME TEXT TIME TIMESTAMP TINYINT UNIQUEIDENTIFIER VARBINARY VARCHAR XML ROWVERSION", Word.DataType);
-        foreach (Word word in Enum.GetValues<Word>())
+        foreach (Word word in AllWords())
             if (word >= Word.Select && word < Word.Contextual) words[word.ToString()] = word;
         return new(words);
     }
 
-    public static void Scan(ReadOnlySpan<char> sql, SqlDialect dialect, ref TokenBuffer tokens)
+    public static (bool PrepareLayout, bool HasLineComments) Scan(ReadOnlySpan<char> sql, SqlDialect dialect, ref TokenBuffer tokens)
     {
         bool tsql = dialect == SqlDialect.TSql;
-        var vocabulary = For(dialect).Words;
-        int pos = 0, open = -1, flat = 0;
+        var vocabulary = For(dialect);
+        int pos = 0, open = -1, flat = 0, parentheses = 0;
+        bool prepareLayout = false, hasLineComments = false;
         while (pos < sql.Length)
         {
             bool lineBefore = false;
@@ -157,7 +199,7 @@ internal static class Lexer
             char next = pos < sql.Length ? sql[pos] : '\0';
             Lexeme lexeme = default;
             Kind kind;
-            bool startOfLine = lineBefore || tokens.Items.IsEmpty;
+            bool startOfLine = lineBefore || tokens.Count == 0;
             if (tsql && startOfLine && (c == ':' || c == '!' && next == '!'))
             {
                 kind = Kind.Directive;
@@ -166,6 +208,7 @@ internal static class Lexer
             else if (c == '-' && next == '-')
             {
                 kind = Kind.LineComment;
+                hasLineComments = true;
                 pos = EndOfLine(sql, pos);
             }
             else if (c == '/' && next == '*')
@@ -189,7 +232,7 @@ internal static class Lexer
                 || !tsql && c is 'U' or 'u' && next == '&' && pos + 1 < sql.Length && sql[pos + 1] is '\'' or '"')
             {
                 if (c is 'U' or 'u') { pos++; c = sql[pos++]; }
-                else if (char.IsAsciiLetter(c)) c = sql[pos++];
+                else if (AsciiChar.IsAsciiLetter(c)) c = sql[pos++];
                 kind = c == '\'' ? Kind.Literal : Kind.Quoted;
                 char close = c == '[' ? ']' : c;
                 while (true)
@@ -201,30 +244,30 @@ internal static class Lexer
                     pos++;
                 }
             }
-            else if (char.IsAsciiDigit(c) || c == '.' && char.IsAsciiDigit(next))
+            else if (AsciiChar.IsAsciiDigit(c) || c == '.' && AsciiChar.IsAsciiDigit(next))
             {
                 kind = Kind.Number;
                 if (tsql && c == '0' && next is 'x' or 'X')
                 {
                     pos++;
-                    while (pos < sql.Length && char.IsAsciiHexDigit(sql[pos])) pos++;
+                    while (pos < sql.Length && AsciiChar.IsAsciiHexDigit(sql[pos])) pos++;
                 }
                 else
                 {
-                    while (pos < sql.Length && char.IsAsciiDigit(sql[pos])) pos++;
+                    while (pos < sql.Length && AsciiChar.IsAsciiDigit(sql[pos])) pos++;
                     if (c != '.' && pos < sql.Length && sql[pos] == '.')
                     {
                         pos++;
-                        while (pos < sql.Length && char.IsAsciiDigit(sql[pos])) pos++;
+                        while (pos < sql.Length && AsciiChar.IsAsciiDigit(sql[pos])) pos++;
                     }
                     if (pos < sql.Length && sql[pos] is 'e' or 'E')
                     {
                         int exponent = pos + 1;
                         if (exponent < sql.Length && sql[exponent] is '+' or '-') exponent++;
-                        if (exponent < sql.Length && char.IsAsciiDigit(sql[exponent]))
+                        if (exponent < sql.Length && AsciiChar.IsAsciiDigit(sql[exponent]))
                         {
                             pos = exponent + 1;
-                            while (pos < sql.Length && char.IsAsciiDigit(sql[pos])) pos++;
+                            while (pos < sql.Length && AsciiChar.IsAsciiDigit(sql[pos])) pos++;
                         }
                     }
                 }
@@ -249,7 +292,9 @@ internal static class Lexer
                     kind = Kind.Batch;
                     pos = EndOfLine(sql, pos);
                 }
-                else if (char.IsAsciiLetter(c)) vocabulary.TryGetValue(name, out lexeme);
+                else if (AsciiChar.IsAsciiLetter(c) && vocabulary.TryGetValue(name, out lexeme))
+                    prepareLayout |= lexeme.Word is Word.Join or Word.Case or Word.Begin or Word.Contextual or Word.Apply
+                        or Word.Partition or Word.Using or Word.Output or Word.Offset or Word.Throw;
             }
             else
             {
@@ -265,31 +310,33 @@ internal static class Lexer
                     if (c == '|' && next == '|') pos += pos + 1 < sql.Length && sql[pos + 1] == '=' ? 2 : 1;
                     else if (next == '=' && c is not ('=' or '~') || c == '!' && next is '<' or '>'
                         || c == '<' && next is '<' or '>' || c == '>' && next == '>') pos++;
-                    else if (c is '+' or '-' or '~' && (tokens.Items.IsEmpty || ExpectsOperand(tokens.Items[^1])))
+                    else if (c is '+' or '-' or '~' && (tokens.Count == 0 || ExpectsOperand(tokens[tokens.Count - 1])))
                         kind = Kind.Unary;
                 }
                 else if (c == ':' && next == ':') pos++;
             }
-            var token = new Token { Start = start, Length = pos - start, Kind = kind, Word = lexeme.Word, Spelling = lexeme.Spelling, LineBefore = lineBefore, Pair = -1 };
-            int index = tokens.Items.Length;
-            bool space = index > 0 && Space(tokens.Items[^1], token);
-            flat = checked(flat + token.Length + (space ? 1 : 0));
+            int index = tokens.Count;
+            ref var token = ref tokens.Append(start);
+            token = new Token { Start = start, Length = pos - start, Kind = kind, Word = lexeme.Word, Spelling = lexeme.Spelling, LineBefore = lineBefore, Pair = -1 };
+            token.SpaceBefore = index > 0 && Space(in tokens[index - 1], in token);
+            flat = checked(flat + token.Length + (token.SpaceBefore ? 1 : 0));
             token.FlatEnd = flat;
-            if (kind == Kind.Open) { token.Pair = open; open = index; }
+            if (kind == Kind.Open) { token.Pair = open; open = index; prepareLayout |= ++parentheses > 192; }
             if (kind == Kind.Close)
             {
                 if (open < 0) throw new SqlException("Unmatched closing parenthesis.", start);
                 token.Pair = open;
-                open = tokens.Items[open].Pair;
-                tokens.Items[token.Pair].Pair = index;
+                open = tokens[open].Pair;
+                tokens[token.Pair].Pair = index;
+                parentheses--;
             }
-            tokens.Add(token);
         }
-        if (open >= 0) throw new SqlException("Unclosed parenthesis.", tokens.Items[open].Start);
+        if (open >= 0) throw new SqlException("Unclosed parenthesis.", tokens[open].Start);
+        return (prepareLayout, hasLineComments);
     }
 
-    private static bool IdentifierPart(char c, bool tsql) => char.IsAscii(c)
-        ? char.IsAsciiLetterOrDigit(c) || c == '_' || tsql && c is '@' or '#' or '$'
+    private static bool IdentifierPart(char c, bool tsql) => AsciiChar.IsAscii(c)
+        ? AsciiChar.IsAsciiLetterOrDigit(c) || c == '_' || tsql && c is '@' or '#' or '$'
         : char.IsLetterOrDigit(c) || char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark;
 
     private static bool ExpectsOperand(Token t) => t.Kind is Kind.Open or Kind.Comma or Kind.Operator or Kind.Unary
@@ -302,7 +349,7 @@ internal static class Lexer
     {
         tail = tail.TrimStart();
         int i = 0;
-        while (i < tail.Length && char.IsAsciiDigit(tail[i])) i++;
+        while (i < tail.Length && AsciiChar.IsAsciiDigit(tail[i])) i++;
         tail = tail[i..].TrimStart();
         while (tail.StartsWith("/*"))
         {
@@ -313,7 +360,7 @@ internal static class Lexer
         return tail.IsEmpty || tail.StartsWith("--");
     }
 
-    public static bool Space(Token prev, Token next)
+    public static bool Space(in Token prev, in Token next)
     {
         if (next.Kind is Kind.OpenBracket or Kind.CloseBracket || prev.Kind == Kind.OpenBracket) return false;
         if (prev.Kind == Kind.Adjacent || next.Kind == Kind.Adjacent) return prev.End != next.Start;

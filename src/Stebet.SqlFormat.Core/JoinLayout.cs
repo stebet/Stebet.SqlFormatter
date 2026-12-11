@@ -38,7 +38,13 @@ internal static class JoinLayout
         }
         if (joins == 0) return;
 
-        int capacity = (int)BitOperations.RoundUpToPowerOf2(checked((uint)(joins + 1) * 2));
+        int slotsNeeded = checked((joins + 1) * 2);
+#if NETSTANDARD2_0
+        int capacity = 1;
+        while (capacity < slotsNeeded) capacity = checked(capacity * 2);
+#else
+        int capacity = (int)BitOperations.RoundUpToPowerOf2((uint)slotsNeeded);
+#endif
         Relation[]? rented = null;
         Span<Relation> slots = capacity <= 32 ? stackalloc Relation[capacity]
             : (rented = ArrayPool<Relation>.Shared.Rent(capacity)).AsSpan(0, capacity);
@@ -160,7 +166,8 @@ internal static class JoinLayout
         for (int j = left; j <= right; j++)
         {
             tokens[j].LineBefore = j == left && lineBefore;
-            if (j > left && Lexer.Space(tokens[j - 1], tokens[j])) width++;
+            tokens[j].SpaceBefore = Lexer.Space(tokens[j - 1], tokens[j]);
+            if (j > left && tokens[j].SpaceBefore) width++;
             tokens[j].FlatEnd = width += tokens[j].Length;
         }
     }

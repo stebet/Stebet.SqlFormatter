@@ -23,9 +23,11 @@ jobs:
       - name: Collect formatter coverage
         run: |
           dotnet tool install dotnet-coverage --version 18.12.0 --tool-path artifacts/coverage-tools
-          artifacts/coverage-tools/dotnet-coverage collect --settings .github/coverage.config \
-            --output-format cobertura --output artifacts/coverage.cobertura.xml \
+          artifacts/coverage-tools/dotnet-coverage collect --settings .github/coverage.config --output artifacts/cli.coverage \
             dotnet tests/Stebet.SqlFormat.Tests/bin/Release/net11.0/Stebet.SqlFormat.Tests.dll
+          artifacts/coverage-tools/dotnet-coverage collect --settings .github/coverage.config --output artifacts/roslyn.coverage \
+            dotnet tests/Stebet.SqlFormat.Analyzers.Tests/bin/Release/net11.0/Stebet.SqlFormat.Analyzers.Tests.dll
+          artifacts/coverage-tools/dotnet-coverage merge artifacts/*.coverage --output-format cobertura --output artifacts/coverage.cobertura.xml
       - name: Report line and branch coverage
         shell: pwsh
         run: |
@@ -43,6 +45,17 @@ jobs:
         with:
           name: coverage
           path: artifacts/coverage.cobertura.xml
+          if-no-files-found: error
+      - name: Pack and test the Roslyn analyzer in a consuming project
+        shell: pwsh
+        run: |
+          dotnet pack src/Stebet.SqlFormat.CodeFixes -c Release --no-build -o artifacts/analyzer-package
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tests/Stebet.SqlFormat.Analyzers.Tests/Test-Package.ps1 -Feed artifacts/analyzer-package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: roslyn-analyzer
+          path: artifacts/analyzer-package/*.nupkg
           if-no-files-found: error
 
   packages:

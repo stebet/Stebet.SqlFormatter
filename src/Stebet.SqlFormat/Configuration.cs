@@ -1,39 +1,8 @@
-using System.Globalization;
 using System.Buffers;
 using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Stebet.SqlFormat;
-
-internal enum LetterCase { Upper, Lower, Preserve }
-internal enum SqlDialect { TSql, Standard }
-
-internal sealed record Style
-{
-    public SqlDialect Dialect { get; init; } = SqlDialect.TSql;
-    public LetterCase? BatchCase { get; init; }
-    public bool BlankLineAfterGo { get; init; } = true;
-    public bool BlankLineAfterVariableGroup { get; init; } = true;
-    public bool DeclareAssignmentNewLine { get; init; } = true;
-    public int IndentSize { get; init; } = 2;
-    public int TabWidth { get; init; } = 2;
-    public bool UseTabs { get; init; }
-    public bool FinalNewline { get; init; } = true;
-    public string? Newline { get; init; }
-    public int LineLength { get; init; } = 120;
-    public LetterCase Keywords { get; init; } = LetterCase.Upper;
-    public LetterCase Functions { get; init; } = LetterCase.Upper;
-    public LetterCase Types { get; init; } = LetterCase.Upper;
-    public bool RightAlign { get; init; } = true;
-    public bool ScopedJoins { get; init; } = true;
-    public bool JoinedColumnFirst { get; init; } = true;
-    public int DmlLength { get; init; } = 75;
-    public int SubqueryLength { get; init; } = 100;
-    public int ParenthesesLength { get; init; } = 100;
-    public int DdlLength { get; init; } = 200;
-    public int ControlFlowLength { get; init; } = 100;
-    public int CaseLength { get; init; } = 100;
-}
 
 // Directory nodes (including misses) and parsed glob patterns live for one CLI invocation.
 internal sealed class Configuration
@@ -64,42 +33,7 @@ internal sealed class Configuration
         if (cachePattern && node.LastStyle is { } last && node.LastMatches == matches) return last;
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         Apply(node, fullPath, values);
-        var style = new Style();
-        int tabWidth = values.TryGetValue("tab_width", out var width) ? Number("tab_width", width, 1, 256)
-            : values.TryGetValue("indent_size", out var size) && size != "tab" ? Number("indent_size", size, 1, 256) : style.TabWidth;
-        style = style with { TabWidth = tabWidth };
-        foreach (var (key, value) in values)
-        {
-            style = key switch
-            {
-                "indent_style" => style with { UseTabs = Choice(key, value, "tab", "space") },
-                "indent_size" => style with { IndentSize = value == "tab" ? tabWidth : Number(key, value, 1, 256) },
-                "end_of_line" => style with { Newline = value switch { "lf" => "\n", "crlf" => "\r\n", "cr" => "\r", _ => throw Invalid(key, value) } },
-                "insert_final_newline" => style with { FinalNewline = Choice(key, value, "true", "false") },
-                "max_line_length" => style with { LineLength = value == "off" ? int.MaxValue : Number(key, value, 1) },
-                "sql_keyword_case" => style with { Keywords = Casing(key, value) },
-                "sql_function_case" => style with { Functions = Casing(key, value) },
-                "sql_type_case" => style with { Types = Casing(key, value) },
-                "sql_clause_alignment" => style with { RightAlign = Choice(key, value, "right", "left") },
-                "sql_join_indentation" => style with { ScopedJoins = Choice(key, value, "scoped", "flat") },
-                "sql_join_condition_order" => style with { JoinedColumnFirst = Choice(key, value, "joined_first", "preserve") },
-                "sql_dml_collapse_length" => style with { DmlLength = Number(key, value) },
-                "sql_subquery_collapse_length" => style with { SubqueryLength = Number(key, value) },
-                "sql_parentheses_collapse_length" => style with { ParenthesesLength = Number(key, value) },
-                "sql_ddl_collapse_length" => style with { DdlLength = Number(key, value) },
-                "sql_dialect" => style with { Dialect = value switch { "standard" => SqlDialect.Standard, "tsql" => SqlDialect.TSql, _ => throw Invalid(key, value) } },
-                "sql_tsql_control_flow_collapse_length" => style with { ControlFlowLength = Number(key, value) },
-                "sql_tsql_batch_separator_case" => style with { BatchCase = Casing(key, value) },
-                "sql_tsql_blank_line_after_go" => style with { BlankLineAfterGo = Choice(key, value, "true", "false") },
-                "sql_tsql_blank_line_after_variable_group" => style with { BlankLineAfterVariableGroup = Choice(key, value, "true", "false") },
-                "sql_tsql_declare_assignment_new_line" => style with { DeclareAssignmentNewLine = Choice(key, value, "true", "false") },
-                "sql_case_collapse_length" => style with { CaseLength = Number(key, value) },
-                _ when key.StartsWith("sql_", StringComparison.Ordinal) => throw new FormatException($"Unknown SQL setting '{key}'."),
-                _ => style
-            };
-        }
-        if (style.UseTabs && !values.ContainsKey("indent_size"))
-            style = style with { IndentSize = tabWidth };
+        var style = Style.FromOptions(values);
         if (node.ExtensionOnly) node.StylesByExtension[extension.ToString()] = style;
         else if (cachePattern) { node.LastMatches = matches; node.LastStyle = style; }
         return style;
@@ -150,26 +84,38 @@ internal sealed class Configuration
         bool root = false, extensionOnly = true;
         if (File.Exists(config))
         {
+            string? glob = null;
+            Section? section = null;
             foreach (var raw in File.ReadLines(config))
             {
                 var line = raw.Trim();
                 if (line.Length == 0 || line[0] is ';' or '#') continue;
                 if (line[0] == '[' && line[^1] == ']')
                 {
-                    var glob = line[1..^1];
-                    extensionOnly &= glob == "*" || glob.StartsWith("*.", StringComparison.Ordinal) && glob.Length > 2
-                        && glob.AsSpan(2).IndexOfAnyExceptInRange('a', 'z') < 0;
-                    sections.Add(new(Glob(glob), new(StringComparer.OrdinalIgnoreCase)));
+                    glob = line[1..^1];
+                    section = null;
                     continue;
                 }
                 var equals = line.IndexOf('=');
                 if (equals < 0) continue;
                 var key = line[..equals].Trim().ToLowerInvariant();
+                if (glob is null)
+                {
+                    if (key == "root") root = line.AsSpan(equals + 1).Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
+                    continue;
+                }
+                if (!Style.IsFormatterOption(key)) continue;
+                if (section is null)
+                {
+                    extensionOnly &= glob == "*" || glob.StartsWith("*.", StringComparison.Ordinal) && glob.Length > 2
+                        && glob.AsSpan(2).IndexOfAnyExceptInRange('a', 'z') < 0;
+                    section = new(Glob(glob), new(StringComparer.OrdinalIgnoreCase));
+                    sections.Add(section);
+                }
                 // Normalize the original spelling before applying inheritance and unset.
                 if (key == "sql_control_flow_collapse_length") key = "sql_tsql_control_flow_collapse_length";
                 var value = line[(equals + 1)..].Trim().ToLowerInvariant();
-                if (sections.Count > 0) sections[^1].Values[key] = value;
-                else if (key == "root") root = value == "true";
+                section.Values[key] = value;
             }
         }
         var parentDirectory = root ? null : Path.GetDirectoryName(directory);
@@ -208,17 +154,4 @@ internal sealed class Configuration
         }
         return new Regex(pattern.Append(@"\z").ToString(), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     }
-
-    private static FormatException Invalid(string key, string value) => new($"Invalid {key} value '{value}'.");
-    private static bool Choice(string key, string value, string yes, string no)
-    {
-        if (value == yes) return true;
-        if (value == no) return false;
-        throw Invalid(key, value);
-    }
-    private static LetterCase Casing(string key, string value) => value switch
-        { "upper" => LetterCase.Upper, "lower" => LetterCase.Lower, "preserve" => LetterCase.Preserve, _ => throw Invalid(key, value) };
-    private static int Number(string key, string value, int min = 0, int max = int.MaxValue) =>
-        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= min && n <= max
-            ? n : throw Invalid(key, value);
 }

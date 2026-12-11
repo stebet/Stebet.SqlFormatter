@@ -21,6 +21,7 @@ jobs:
       - name: Run the packaged fallback
         run: |
           unzip -q artifacts/packages/Stebet.SqlFormatter.any.*.nupkg -d artifacts/fallback
+          jq -e '.libraries | keys | map(split("/")[0]) | sort == ["Stebet.SqlFormat.Core", "sqlformat"]' artifacts/fallback/tools/net11.0/any/sqlformat.deps.json
           dotnet artifacts/fallback/tools/net11.0/any/sqlformat.dll lint tests/Stebet.SqlFormat.Tests/Fixtures/standard/portable.expected.sql
       - uses: actions/upload-artifact@v4
         with:

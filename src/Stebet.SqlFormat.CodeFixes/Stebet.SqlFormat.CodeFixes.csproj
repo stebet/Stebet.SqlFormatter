@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <PackageId>Stebet.SqlFormatter.Analyzers</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>stebet</Authors>
+    <Description>Lint and format SQL additional files in C# and Visual Basic projects.</Description>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Stebet.SqlFormat.Analyzers/Stebet.SqlFormat.Analyzers.csproj" PrivateAssets="all" />
+    <ProjectReference Include="../Stebet.SqlFormat.Core/Stebet.SqlFormat.Core.csproj" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.Common" Version="4.14.0" PrivateAssets="all" />
+    <None Include="../../docs/roslyn.md" Pack="true" PackagePath="README.md" />
+    <None Update="Stebet.SqlFormatter.Analyzers.targets" Pack="true" PackagePath="build/" />
+  </ItemGroup>
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackAnalyzerAssemblies</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+  <Target Name="PackAnalyzerAssemblies">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(TargetDir)Stebet.SqlFormat.Core.dll;$(TargetDir)Stebet.SqlFormat.Analyzers.dll;$(TargetPath)" PackagePath="analyzers/dotnet/" />
+    </ItemGroup>
+  </Target>
+</Project>

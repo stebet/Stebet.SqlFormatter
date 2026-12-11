@@ -1,0 +1,12 @@
+<Project>
+  <!-- The SDK discovers EditorConfig from Compile items. SQL-only folders can have their own rules. -->
+  <Target Name="IncludeSqlFormatterEditorConfigs" BeforeTargets="GenerateMSBuildEditorConfigFile;CoreCompile"
+          Condition="'$(DiscoverEditorConfigFiles)' != 'false'">
+    <ItemGroup>
+      <_SqlFormatterInputs Include="@(AdditionalFiles)" Condition="'%(AdditionalFiles.Extension)' == '.sql'" />
+      <_SqlFormatterAncestors Include="@(_SqlFormatterInputs->GetPathsOfAllDirectoriesAbove())" />
+      <_SqlFormatterConfigs Include="@(_SqlFormatterAncestors->'%(FullPath)'->Distinct()->Combine('.editorconfig')->Exists())" />
+      <EditorConfigFiles Include="@(_SqlFormatterConfigs)" Exclude="@(EditorConfigFiles->'%(FullPath)')" />
+    </ItemGroup>
+  </Target>
+</Project>

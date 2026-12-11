@@ -15,6 +15,8 @@ The SDK selects a trimmed, single-executable Native AOT implementation for Windo
 
 ## Usage
 
+For build diagnostics and an editor code fix on SQL files in C# and Visual Basic projects, install the separate analyzer package. [Roslyn setup](docs/roslyn.md)
+
 ```console
 sqlformat lint database
 sqlformat format --recursive database

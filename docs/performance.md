@@ -1,6 +1,31 @@
 # Formatter performance
 
-## Native command line
+## HIBP database
+
+This pass used a local copy of 194 SQL files totaling 2,116,294 bytes, with the upstream EditorConfig. The native tool rewrote 188 files. All 194 results matched the baseline byte for byte and passed lint after one format. [Baseline commit](https://github.com/stebet/Stebet.SqlFormatter/commit/59368cd9ffa27f8dca09a6375c407be2393a2c78)
+
+| Whole-directory operation | Before | After |
+| --- | ---: | ---: |
+| Native CLI, lint original files | 54.16 ms | 51.21 ms |
+| Native CLI, lint formatted files | 59.22 ms | 55.73 ms |
+| Native CLI, format original files | 411.31 ms | 385.72 ms |
+| In-memory engine, lint original files | 5.82 ms | 4.66 ms |
+| In-memory engine, lint formatted files | 13.62 ms | 11.01 ms |
+| In-memory engine, format original files into pooled buffers | 12.89 ms | 11.23 ms |
+
+The Windows x64 Native AOT comparison took the median of 15 timed pairs after a warmup pair, alternating which executable ran first. Each command launched a fresh process, used the same directory for both versions, and included reading configuration, traversing directories and writing output. The harness restored the original bytes before each timed format. Filesystem caches were warm. Disk timings varied between runs.
+
+For the engine comparison, each operation processed all files using their own settings. Values are medians of three runs per build, each reporting the median of five batches of 12 sweeps after warmup, with tiered compilation disabled on SDK 11.0.101. All three engine operations measured **0 managed bytes per sweep** after warmup. The directory benchmark loads inputs and constructs the clean corpus before timing.
+
+In the baseline sampled-thread profile, the lexer accounted for 37% of exclusive samples and the layout renderer’s `Region` method for 25%. The lexer now fills pooled token slots directly and stores spacing decisions in each 24-byte token. Scripts without joins, contextual keywords, blocks or deep nesting skip the extra layout scan. The CLI also skips unrelated EditorConfig sections and the redundant temporary-file deletion after a successful atomic replacement.
+
+To run the read-only engine benchmark against another directory, pass its path after `--benchmark`.
+
+```console
+dotnet run --project tests/Stebet.SqlFormat.Tests -c Release -- --benchmark path/to/Database
+```
+
+## Earlier native single-file comparison
 
 These Windows x64 measurements include process startup, EditorConfig discovery, file I/O, and formatting or linting. Each command ran in a new process. The input repeated the T-SQL fixtures 800 times, totaling 1,140,800 bytes before formatting and 1,303,200 bytes afterward. Both executables produced identical formatted text.
 

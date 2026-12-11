@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;netstandard2.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <PackageReference Include="Microsoft.Bcl.Memory" Version="11.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="sqlformat" />
+    <InternalsVisibleTo Include="Stebet.SqlFormat.Analyzers" />
+    <InternalsVisibleTo Include="Stebet.SqlFormat.CodeFixes" />
+    <InternalsVisibleTo Include="Stebet.SqlFormat.Tests" />
+  </ItemGroup>
+</Project>

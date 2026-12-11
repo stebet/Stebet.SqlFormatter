@@ -3,6 +3,11 @@ using Stebet.SqlFormat;
 
 var style = new Style();
 var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures");
+if (args is ["--benchmark", var directory])
+{
+    Benchmarks.RunDirectory(directory);
+    return 0;
+}
 if (args is ["--benchmark"])
 {
     Benchmarks.Run(fixtures);
