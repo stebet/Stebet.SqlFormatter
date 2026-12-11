@@ -139,6 +139,20 @@ Test("CASE, control blocks, semicolon-free statements", () =>
     Equal(-1, SqlFormatter.FirstDifference(sql, expanded));
 });
 
+Test("Short T-SQL loops, trigger predicates and conditional DDL", () =>
+{
+    var crlf = style with { Newline = "\r\n" };
+    Equal("WHILE 1 = 1\r\n  BREAK;\r\n", SqlFormatter.Format("while 1=1 break;", crlf));
+    string block = SqlFormatter.Format("begin set @i=0 while @i<3 set @i=@i+1 end", crlf);
+    Equal("BEGIN\r\n  SET @i = 0\r\n\r\n  WHILE @i < 3\r\n    SET @i = @i + 1\r\nEND\r\n", block);
+    Equal(-1, SqlFormatter.FirstDifference(block, crlf));
+    string guarded = SqlFormatter.Format("if update(Price) print 'while' else if @x=0 return;", style);
+    Contains("IF UPDATE", guarded);
+    Contains("\n  PRINT 'while'\nELSE IF @x = 0\n  RETURN;", guarded);
+    Equal(-1, SqlFormatter.FirstDifference(guarded, style));
+    Equal("DROP TABLE IF EXISTS dbo.T;\n", SqlFormatter.Format("drop table if exists dbo.T;", style));
+});
+
 Test("Comments, literals, operators and batch boundaries", () =>
 {
     const string sql = "select 1 - -2, .5, @a, @@rowcount, 6.1E+02 /* a /* b */ c */; -- tail\r\n\r\ngo 5\r\nselect N'one\r\ntwo', [go], go from T;";

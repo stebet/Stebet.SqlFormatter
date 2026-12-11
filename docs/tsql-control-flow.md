@@ -4,6 +4,8 @@
 
 ## T-SQL example
 
+A `WHILE` condition starts on its own line. When it follows another statement, one empty line separates them, including in a short `BEGIN` block. A single statement controlled by `IF`, `ELSE`, or `WHILE` begins on an indented line. [Loop example](../tests/Stebet.SqlFormat.Tests/Fixtures/control-generate-token.expected.sql)
+
 ```ini
 [*.sql]
 sql_dialect = tsql

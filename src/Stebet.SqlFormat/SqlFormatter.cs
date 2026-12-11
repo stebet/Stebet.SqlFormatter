@@ -111,41 +111,86 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
         while (start < limitIndex)
         {
             if (stopAtDifference && output.Difference >= 0) return;
-            int end = start;
-            if (tokens[start].Kind is Kind.Batch or Kind.Directive || tokens[start].Kind is Kind.LineComment or Kind.BlockComment
-                && (start + 1 == limitIndex || tokens[start + 1].LineBefore)) end++;
-            else
-            {
-                while (end < limitIndex && tokens[end].Kind is not (Kind.Batch or Kind.Directive))
-                {
-                    if (style.Dialect == SqlDialect.TSql && end > start && StartsStatement(tokens, start, end)) break;
-                    end = SkipGroup(tokens, end, limitIndex);
-                    if (tokens[end++].Kind == Kind.Semi) break;
-                }
-                // An inline comment belongs to the preceding statement.
-                if (end < limitIndex && tokens[end].Kind == Kind.LineComment && !tokens[end].LineBefore) end++;
-            }
+            if (style.Dialect == SqlDialect.TSql && tokens[start].Word == Word.While && output.HasText)
+                output.Line(0);
+            var (end, body) = StatementRange(tokens, start, limitIndex);
             if (depth == 0 && analyzeJoins) JoinLayout.Analyze(sql, tokens, start, end, style);
             var range = tokens[start..end];
             var head = Head(range);
             int limit = head is Word.Create or Word.Alter or Word.Drop ? style.DdlLength
                 : head is Word.Begin or Word.If or Word.While or Word.Declare ? style.ControlFlowLength : style.DmlLength;
             bool expanded = Width(range) >= limit || Width(range) > style.LineLength || head == Word.With;
-            Region(tokens, start, end, indent, depth, Layout.Statement, expanded, true);
+            if (body > start && (tokens[body].Word != Word.Begin || head == Word.While))
+            {
+                Region(tokens, start, body, indent, depth, Layout.Statement, expanded, true);
+                int bodyIndent = tokens[body].Word == Word.Begin ? indent : indent + style.IndentSize;
+                Region(tokens, body, end, bodyIndent, depth, Layout.Statement,
+                    Width(tokens[body..end]) >= Math.Min(style.DmlLength, style.LineLength), true);
+            }
+            else Region(tokens, start, end, indent, depth, Layout.Statement, expanded, true);
             start = end;
         }
     }
 
-    private static bool StartsStatement(ReadOnlySpan<Token> tokens, int start, int i)
+    private (int End, int Body) StatementRange(scoped ReadOnlySpan<Token> tokens, int start, int limit)
+    {
+        var first = tokens[start];
+        if (first.Kind is Kind.Batch or Kind.Directive || first.Kind is Kind.LineComment or Kind.BlockComment
+            && (start + 1 == limit || tokens[start + 1].LineBefore)) return (start + 1, -1);
+
+        bool tsql = style.Dialect == SqlDialect.TSql;
+        bool control = first.Word is Word.If or Word.While or Word.Else;
+        int body = -1, end = start;
+        while (end < limit && tokens[end].Kind is not (Kind.Batch or Kind.Directive))
+        {
+            var word = tokens[end].Word;
+            if (tsql && end > start)
+            {
+                // UPDATE(column) is a trigger predicate. UPDATE table is a statement.
+                bool triggerPredicate = control && body < 0 && word == Word.Update && end + 1 < limit && tokens[end + 1].Kind == Kind.Open;
+                if (control && body < 0 && !triggerPredicate && StartsControlBody(tokens[end]))
+                    body = end;
+                else if (!triggerPredicate && StartsStatement(tokens, body >= 0 ? body : start, end)) break;
+            }
+            int groupEnd = SkipGroup(tokens, end, limit);
+            if (tsql && word == Word.Begin && groupEnd > end)
+            {
+                // Close the range at END even when comments or another statement follow.
+                bool labeled = IsTryCatch(tokens[end + 1]);
+                end = groupEnd + 1;
+                if (labeled && end < limit && IsTryCatch(tokens[end])) end++;
+                if (end < limit && tokens[end].Kind == Kind.Semi) end++;
+                break;
+            }
+            end = groupEnd + 1;
+            if (tokens[groupEnd].Kind == Kind.Semi) break;
+        }
+        if (end < limit && tokens[end].Kind == Kind.LineComment && !tokens[end].LineBefore) end++;
+        return (end, body);
+    }
+
+    private bool StartsControlBody(Token token) => token.Word switch
+    {
+        Word.Set or Word.Select or Word.Insert or Word.Update or Word.Delete or Word.Merge or Word.Exec or Word.Execute
+            or Word.Declare or Word.Print or Word.Return or Word.Throw or Word.Begin => true,
+        Word.Keyword => vocabulary.Cased(token.Spelling, LetterCase.Upper) is "BREAK" or "CONTINUE" or "GOTO" or "RAISERROR" or "WAITFOR",
+        _ => false
+    };
+
+    private bool StartsStatement(scoped ReadOnlySpan<Token> tokens, int start, int i)
     {
         var t = tokens[i];
-        if (!t.LineBefore || tokens[i - 1].Kind is Kind.LineComment or Kind.BlockComment) return false;
-        if (tokens[start].Word is Word.If or Word.While) return false;
+        var prev = tokens[i - 1];
+        if (prev.Kind == Kind.Dot) return false;
+        if (t.Word is Word.While or Word.Else or Word.Return) return true;
+        if (t.Word == Word.If)
+            return prev.Word != Word.Else && !(i >= 2 && tokens[i - 2].Word == Word.Drop && i + 1 < tokens.Length && tokens[i + 1].Word == Word.Exists);
+        if (!t.LineBefore || prev.Kind is Kind.LineComment or Kind.BlockComment) return false;
         if (t.Word is Word.Declare or Word.Print or Word.Throw or Word.Exec or Word.Execute or Word.Use) return true;
         if (t.Word is not (Word.Select or Word.Insert or Word.Update or Word.Delete or Word.Set or Word.Create or Word.Alter or Word.Drop)) return false;
-        var prev = tokens[i - 1];
         var head = tokens[start].Word;
         if (head == Word.With || head == Word.Merge || t.Word == Word.Set && head == Word.Update) return false;
+        if (head == Word.Declare && t.Word == Word.Select && Text(prev).Equals("for", StringComparison.OrdinalIgnoreCase)) return false;
         if (prev.Word is Word.Union or Word.All or Word.Intersect or Word.Except or Word.As or Word.Else or Word.Begin
             || t.Word == Word.Select && head == Word.Insert) return false;
         return true;
@@ -348,7 +393,8 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
         Emit(tokens, open);
         int body = open + 1;
         if (body < close && IsTryCatch(tokens[body])) { output.Write(" "); Emit(tokens, body++); }
-        bool expanded = Width(tokens[open..(close + 1)]) >= style.ControlFlowLength;
+        bool expanded = Width(tokens[open..(close + 1)]) >= style.ControlFlowLength ||
+            style.Dialect == SqlDialect.TSql && ContainsControlStatement(tokens, body, close);
         if (body < close)
         {
             if (expanded) Statements(tokens, body, close, indent + style.IndentSize, depth + 1);
@@ -361,6 +407,13 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
         if (expanded || tokens[close - 1].Kind == Kind.LineComment) output.Line(indent);
         else output.Write(" ");
         Emit(tokens, close);
+    }
+
+    private static bool ContainsControlStatement(ReadOnlySpan<Token> tokens, int start, int end)
+    {
+        for (int i = start; i < end; i = SkipGroup(tokens, i, end) + 1)
+            if (tokens[i].Word is Word.While or Word.If) return true;
+        return false;
     }
 
     private void WriteParentheses(scoped Span<Token> tokens, int open, int indent, int depth, Layout layout, bool expandedTable, bool cteBody, bool insertList)
