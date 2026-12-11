@@ -17,10 +17,13 @@ The SDK selects a trimmed, single-executable Native AOT implementation for Windo
 
 ```console
 sqlformat lint database
+sqlformat format --recursive database
 sqlformat format database/migrations database/views/CurrentOrders.sql
 ```
 
-Directories are searched recursively for `.sql` files. Lint reports the first difference per file as `path(line,column): SQL001 formatting differs`. Formatting prints changed paths and preserves the timestamps of clean files. Lint checks formatting and lexical structure. Use your database engine for syntax and semantic validation.
+Both commands search directories recursively for `.sql` files by default. Use `--recursive` (short form `-r`) to request this explicitly, or `--no-recursive` to process only files directly inside each named directory. Use `--` before a path that starts with a dash.
+
+Lint reports the first difference per file as `path(line,column): SQL001 formatting differs`. Formatting prints changed paths and preserves the timestamps of clean files. Lint checks formatting and lexical structure. Use your database engine for syntax and semantic validation.
 
 | Exit code | Meaning |
 | --- | --- |

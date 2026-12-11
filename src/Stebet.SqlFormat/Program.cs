@@ -12,11 +12,15 @@ internal static class Program
 internal static class Cli
 {
     private const string Usage = """
-        sqlformat format <file-or-directory> [...]   Format files in place.
-        sqlformat lint   <file-or-directory> [...]   Report the first style difference in each file.
+        sqlformat format [options] <file-or-directory> [...]   Format files in place.
+        sqlformat lint   [options] <file-or-directory> [...]   Report the first style difference in each file.
 
-        Directories are searched recursively for .sql files. Settings come from each file's
-        .editorconfig hierarchy. Exit status: 0 clean or formatted, 1 lint differences, 2 error.
+        -r, --recursive   Search directories and their descendants for .sql files (default).
+        --no-recursive    Search only the named directories' top level.
+        --                Treat all following arguments as paths.
+
+        Settings come from each file's .editorconfig hierarchy.
+        Exit status: 0 clean or formatted, 1 lint differences, 2 error.
         """;
 
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
@@ -24,11 +28,33 @@ internal static class Cli
         if (args is ["--help"] or ["-h"]) { stdout.WriteLine(Usage); return 0; }
         if (args.Length < 2 || args[0] is not ("format" or "lint"))
         { stderr.WriteLine(Usage); return 2; }
-        var configuration = new Configuration();
-        var seen = args.Length > 2 ? new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal) : null;
-        int status = 0;
-        foreach (var arg in args.AsSpan(1))
+        bool recursive = true;
+        int separator = Array.IndexOf(args, "--", 1);
+        int optionEnd = separator < 0 ? args.Length : separator;
+        int pathCount = args.Length - 1;
+        if (separator >= 0) pathCount--;
+        for (int i = 1; i < optionEnd; i++)
         {
+            switch (args[i])
+            {
+                case "-r" or "--recursive": recursive = true; break;
+                case "--no-recursive": recursive = false; break;
+                default:
+                    if (!args[i].StartsWith('-')) continue;
+                    stderr.WriteLine($"Unknown option '{args[i]}'.");
+                    return 2;
+            }
+            pathCount--;
+        }
+        if (pathCount == 0) { stderr.WriteLine(Usage); return 2; }
+
+        var configuration = new Configuration();
+        var seen = pathCount > 1 ? new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal) : null;
+        int status = 0;
+        for (int i = 1; i < args.Length; i++)
+        {
+            var arg = args[i];
+            if (i == separator || i < optionEnd && arg.StartsWith('-')) continue;
             try
             {
                 var path = Path.GetFullPath(arg);
@@ -36,7 +62,7 @@ internal static class Cli
                 {
                     var options = new EnumerationOptions
                     {
-                        RecurseSubdirectories = true, IgnoreInaccessible = false,
+                        RecurseSubdirectories = recursive, IgnoreInaccessible = false,
                         AttributesToSkip = FileAttributes.ReparsePoint, MatchCasing = MatchCasing.CaseInsensitive
                     };
                     foreach (var file in Directory.EnumerateFiles(path, "*.sql", options)) Process(file);

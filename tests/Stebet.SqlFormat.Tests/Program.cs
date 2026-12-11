@@ -230,6 +230,32 @@ Test("CLI lint, format, traversal, unchanged files and BOM", () => InDirectory(d
     Equal(0, Cli.Run(["lint", dir], TextWriter.Null, Console.Error));
 }));
 
+Test("Recursive and top-level directory options", () => InDirectory(dir =>
+{
+    const string dirty = "select   1;";
+    File.WriteAllText(Path.Combine(dir, ".editorconfig"), "root=true\n");
+    string top = Path.Combine(dir, "top.sql");
+    string nested = Directory.CreateDirectory(Path.Combine(dir, "one", "two")).FullName;
+    string deep = Path.Combine(nested, "deep.SQL"), other = Path.Combine(nested, "notes.txt");
+    foreach (string file in new[] { top, deep, other }) File.WriteAllText(file, dirty);
+
+    Equal(2, Cli.Run(["format", "--recursive"], TextWriter.Null, TextWriter.Null));
+    Equal(2, Cli.Run(["format", dir, "--recursiv"], TextWriter.Null, TextWriter.Null));
+    Equal(dirty, File.ReadAllText(top));
+    Equal(0, Cli.Run(["format", dir, "--no-recursive"], TextWriter.Null, Console.Error));
+    Equal("SELECT 1;\n", File.ReadAllText(top));
+    Equal(dirty, File.ReadAllText(deep));
+    Equal(0, Cli.Run(["lint", "--no-recursive", dir], TextWriter.Null, Console.Error));
+    foreach (string flag in new[] { "-r", "--recursive" })
+    {
+        File.WriteAllText(deep, dirty);
+        Equal(1, Cli.Run(["lint", flag, dir], TextWriter.Null, Console.Error));
+        Equal(0, Cli.Run(["format", flag, "--", dir], TextWriter.Null, Console.Error));
+        Equal("SELECT 1;\n", File.ReadAllText(deep));
+    }
+    Equal(dirty, File.ReadAllText(other));
+}));
+
 Test("Malformed input stays intact and errors win over drift", () => InDirectory(dir =>
 {
     var bad = Path.Combine(dir, "bad.sql");
