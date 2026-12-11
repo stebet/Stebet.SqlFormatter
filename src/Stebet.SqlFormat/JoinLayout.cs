@@ -55,19 +55,31 @@ internal static class JoinLayout
                 while (tokens[op].Word is not (Word.Join or Word.Apply)) op++;
                 int next = NextJoin(tokens, op + 1, end);
                 int name = RelationName(tokens, op + 1, next);
-                int on = op + 1;
-                while (on < next && tokens[on].Word != Word.On)
-                    on = tokens[on].Kind == Kind.Open ? tokens[on].Pair + 1 : on + 1;
+                bool apply = tokens[op].Word == Word.Apply;
+                int condition = op + 1, conditionEnd = next;
+                if (apply)
+                {
+                    // A table-valued function depends on the aliases in its arguments.
+                    // A derived query has its own scope and can reuse outer alias names.
+                    while (condition < next && tokens[condition].Kind != Kind.Open) condition++;
+                    if (condition < next)
+                        conditionEnd = IsQuery(tokens, condition) ? condition : tokens[condition].Pair;
+                }
+                else
+                {
+                    while (condition < next && tokens[condition].Word != Word.On)
+                        condition = tokens[condition].Kind == Kind.Open ? tokens[condition].Pair + 1 : condition + 1;
+                }
                 int depth = 1;
-                for (int i = on + 1; i < next; i++)
+                for (int i = condition + 1; i < conditionEnd; i++)
                 {
                     if (tokens[i].Kind == Kind.Open && IsQuery(tokens, i))
                     { i = tokens[i].Pair; continue; }
                     if (i + 2 < next && IsName(tokens[i]) && tokens[i + 1].Kind == Kind.Dot &&
                         (i + 3 >= next || tokens[i + 3].Kind != Kind.Dot))
                         depth = Math.Max(depth, scope.Depth(tokens[i]) + 1);
-                    if (style.JoinedColumnFirst && name >= 0 && tokens[i].Kind == Kind.Operator)
-                        OrientComparison(sql, tokens, on, i, next, tokens[name], scope);
+                    if (!apply && style.JoinedColumnFirst && name >= 0 && tokens[i].Kind == Kind.Operator)
+                        OrientComparison(sql, tokens, condition, i, next, tokens[name], scope);
                 }
                 tokens[intro].JoinDepth = depth;
                 if (name >= 0) scope.Add(name, depth);

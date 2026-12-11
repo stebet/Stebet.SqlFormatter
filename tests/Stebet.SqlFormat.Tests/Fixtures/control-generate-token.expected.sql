@@ -8,6 +8,7 @@ BEGIN
   BEGIN
     DECLARE @x INT
     SET @x = (SELECT Value FROM dbo.Numbers)
+
     IF (@x <= 9)
       SET @token = @token + CHAR(48 + @x)
     ELSE

@@ -31,7 +31,7 @@ Test("Dialect-specific vocabulary and string boundaries", () =>
     Equal("SELECT getdate(), CURRENT_TIMESTAMP FROM t;\n", SqlFormatter.Format(query, standard));
     Equal("SELECT GETDATE(), CURRENT_TIMESTAMP FROM t;\n", SqlFormatter.Format(query, style));
     Equal("SELECT go FROM t;\n", SqlFormatter.Format("select\ngo\nfrom t;", standard));
-    Equal("SELECT\nGO\nFROM t;\n", SqlFormatter.Format("select\ngo\nfrom t;", style));
+    Equal("SELECT\nGO\n\nFROM t;\n", SqlFormatter.Format("select\ngo\nfrom t;", style));
     Equal("SELECT 'one'\n' two', U&\"d\\0061t\", X'0a', ARRAY[1, 2];\n",
         SqlFormatter.Format("select 'one'\n' two',U&\"d\\0061t\",X'0a',array[1,2];", standard));
 });
@@ -57,7 +57,7 @@ Test("Mixed dialect directory, T-SQL overrides and legacy settings", () => InDir
     Equal(1, Cli.Run(["lint", dir], TextWriter.Null, Console.Error));
     Equal(0, Cli.Run(["format", dir], TextWriter.Null, Console.Error));
     Equal("SELECT top, getdate() FROM t FETCH FIRST 1 ROW ONLY;\n", File.ReadAllText(portable));
-    Equal("DECLARE @x INT = 1;\ngo 3\n", File.ReadAllText(tsql));
+    Equal("DECLARE @x INT = 1;\n\ngo 3\n", File.ReadAllText(tsql));
     Equal(0, Cli.Run(["lint", dir], TextWriter.Null, Console.Error));
     Equal(80, new Configuration().Resolve(tsql).ControlFlowLength);
     File.AppendAllText(configPath, "\n[server/*.sql]\nsql_control_flow_collapse_length=unset");
@@ -87,6 +87,35 @@ Test("Join parents, scope boundaries and comparison direction", () =>
         result = SqlFormatter.Format(sql, options with { JoinedColumnFirst = false, ScopedJoins = false });
         Contains("\n  JOIN B ON A.x < B.x AND A.y <> B.y\n  JOIN C ON (B.x >= C.x)", result);
     }
+});
+
+Test("T-SQL variable groups and batch spacing", () => InDirectory(dir =>
+{
+    var path = Path.Combine(dir, "group.sql");
+    var config = Path.Combine(dir, ".editorconfig");
+    const string input = "set nocount on; declare @x int; set @x=1 -- assigned\nset @x=2; print @x;\ngo 2 -- replay\n\n\nselect 'GO';\ngo";
+    const string expected = "SET NOCOUNT ON;\nDECLARE @x INT;\nSET @x = 1 -- assigned\nSET @x = 2;\n\nPRINT @x;\nGO 2 -- replay\n\nSELECT 'GO';\nGO";
+    foreach (string newline in new[] { "\n", "\r\n" })
+    {
+        var options = style with { Newline = newline, FinalNewline = false };
+        var result = SqlFormatter.Format(input, options);
+        Equal(expected.Replace("\n", newline), result);
+        Equal(-1, SqlFormatter.FirstDifference(result, options));
+    }
+    File.WriteAllText(config, "root=true\n[*.sql]\nsql_tsql_blank_line_after_go=false\nsql_tsql_blank_line_after_variable_group=false");
+    var off = new Configuration().Resolve(path);
+    Equal("DECLARE @n INT;\nPRINT @n;\nGO\nSELECT 1;\n", SqlFormatter.Format("declare @n int; print @n;\ngo\nselect 1;", off));
+    Equal("BEGIN\n  DECLARE @n INT\n  SET @n = 1\n\n  PRINT @n\nEND\n", SqlFormatter.Format("begin declare @n int set @n=1 print @n end", style));
+    Equal("UPDATE t SET n = 1;\nSELECT n FROM t;\n", SqlFormatter.Format("update t set n=1; select n from t;", style));
+    Equal("SET @x = 1\n\nSELECT @x\n", SqlFormatter.Format("set @x=1 select @x", style));
+}));
+
+Test("APPLY follows its table-valued function's parent", () =>
+{
+    const string query = "select a.id from A a join B b on a.id=b.id cross apply dbo.f(b.id) f outer apply dbo.g(a.id) g where g.id=1;";
+    string result = SqlFormatter.Format(query, style);
+    Contains("\n  FROM A a\n    JOIN B b ON b.id = a.id\n      CROSS APPLY dbo.f(b.id) f\n    OUTER APPLY dbo.g(a.id) g\n WHERE ", result);
+    Equal(-1, SqlFormatter.FirstDifference(result, style));
 });
 
 Test("Casing and protected identifiers", () =>
@@ -158,7 +187,7 @@ Test("Comments, literals, operators and batch boundaries", () =>
     const string sql = "select 1 - -2, .5, @a, @@rowcount, 6.1E+02 /* a /* b */ c */; -- tail\r\n\r\ngo 5\r\nselect N'one\r\ntwo', [go], go from T;";
     var output = SqlFormatter.Format(sql, style with { Newline = "\n" });
     Contains("1 - -2, .5, @a, @@rowcount, 6.1E+02 /* a /* b */ c */;", output);
-    Contains("-- tail\nGO 5\nSELECT N'one\r\ntwo', [go], go FROM T;", output);
+    Contains("-- tail\nGO 5\n\nSELECT N'one\r\ntwo', [go], go FROM T;", output);
     Equal(-1, SqlFormatter.FirstDifference(output, style with { Newline = "\n" }));
 });
 

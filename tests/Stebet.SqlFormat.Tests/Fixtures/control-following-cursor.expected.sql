@@ -1,4 +1,5 @@
 DECLARE @mode CHAR(1)
+
 -- Validate the requested mode
 IF @mode NOT IN ('Y', 'N')
   OR @mode IS NULL

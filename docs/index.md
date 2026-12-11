@@ -29,9 +29,9 @@ sql_tsql_batch_separator_case = upper
 | [Parenthesized expressions](parentheses.md) | Expression collapse threshold |
 | [Table definitions and constraints](ddl.md) | DDL collapse threshold and column alignment |
 | [CASE expressions](case.md) | CASE collapse threshold |
-| [T-SQL declarations and control flow](tsql-control-flow.md) | T-SQL control-flow threshold and DECLARE assignments |
+| [T-SQL declarations and control flow](tsql-control-flow.md) | Variable-group spacing, DECLARE assignments and control-flow layout |
 | [Comments](comments.md) | Trailing, line and block comments |
-| [T-SQL batches and SQLCMD](tsql-batches.md) | T-SQL batch casing, repeat counts and SQLCMD |
+| [T-SQL batches and SQLCMD](tsql-batches.md) | GO casing, blank lines after GO, repeat counts and SQLCMD |
 | [Whitespace and line endings](whitespace.md) | Indentation, tabs, final newline, line endings and line width |
 
 ## How settings are resolved

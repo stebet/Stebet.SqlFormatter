@@ -6,6 +6,8 @@
 
 ## T-SQL example
 
+`CROSS APPLY` and `OUTER APPLY` use the same indentation as joins. A table-valued function nests under the deepest earlier table referenced by its arguments. In a multiline derived table, the inner query starts one indent inside its `FROM` or join, and the closing parenthesis returns to that clause. Each query aligns its own `SELECT`, `FROM`, and `WHERE` according to `sql_clause_alignment`. [Derived table and CROSS APPLY example](../tests/Stebet.SqlFormat.Tests/Fixtures/derived-apply.expected.sql)
+
 ```ini
 [*.sql]
 sql_dialect = tsql

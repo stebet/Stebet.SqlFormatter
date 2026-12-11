@@ -4,6 +4,8 @@
 
 ## T-SQL example
 
+`sql_tsql_blank_line_after_variable_group` defaults to `true`. Consecutive `DECLARE` and `SET @variable` statements form one group. One empty line separates the group from the next statement or standalone comment. The group can end at the end of a file or block without a trailing empty line. Session settings such as `SET NOCOUNT ON` and the `SET` clause of an `UPDATE` are outside this rule. Set the option to `false` to disable the group spacing.
+
 A `WHILE` condition starts on its own line. When it follows another statement, one empty line separates them, including in a short `BEGIN` block. A single statement controlled by `IF`, `ELSE`, or `WHILE` begins on an indented line. [Loop example](../tests/Stebet.SqlFormat.Tests/Fixtures/control-generate-token.expected.sql)
 
 ```ini
@@ -25,6 +27,7 @@ if @state>0 begin select case @state when 1 then 'open' else 'closed' end; end;
 ```sql
 DECLARE @state INT
   = 1;
+
 IF @state > 0
 BEGIN
   SELECT CASE @state

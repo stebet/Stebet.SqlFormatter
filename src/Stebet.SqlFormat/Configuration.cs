@@ -12,6 +12,8 @@ internal sealed record Style
 {
     public SqlDialect Dialect { get; init; } = SqlDialect.TSql;
     public LetterCase? BatchCase { get; init; }
+    public bool BlankLineAfterGo { get; init; } = true;
+    public bool BlankLineAfterVariableGroup { get; init; } = true;
     public bool DeclareAssignmentNewLine { get; init; } = true;
     public int IndentSize { get; init; } = 2;
     public int TabWidth { get; init; } = 2;
@@ -88,6 +90,8 @@ internal sealed class Configuration
                 "sql_dialect" => style with { Dialect = value switch { "standard" => SqlDialect.Standard, "tsql" => SqlDialect.TSql, _ => throw Invalid(key, value) } },
                 "sql_tsql_control_flow_collapse_length" => style with { ControlFlowLength = Number(key, value) },
                 "sql_tsql_batch_separator_case" => style with { BatchCase = Casing(key, value) },
+                "sql_tsql_blank_line_after_go" => style with { BlankLineAfterGo = Choice(key, value, "true", "false") },
+                "sql_tsql_blank_line_after_variable_group" => style with { BlankLineAfterVariableGroup = Choice(key, value, "true", "false") },
                 "sql_tsql_declare_assignment_new_line" => style with { DeclareAssignmentNewLine = Choice(key, value, "true", "false") },
                 "sql_case_collapse_length" => style with { CaseLength = Number(key, value) },
                 _ when key.StartsWith("sql_", StringComparison.Ordinal) => throw new FormatException($"Unknown SQL setting '{key}'."),
