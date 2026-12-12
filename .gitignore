@@ -3,3 +3,6 @@ obj/
 artifacts/
 .vs/
 TestResults/
+.wrangler/
+node_modules/
+site/dist/

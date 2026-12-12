@@ -12,5 +12,6 @@
     <InternalsVisibleTo Include="Stebet.SqlFormat.Analyzers" />
     <InternalsVisibleTo Include="Stebet.SqlFormat.CodeFixes" />
     <InternalsVisibleTo Include="Stebet.SqlFormat.Tests" />
+    <InternalsVisibleTo Include="Stebet.SqlFormat.Web" />
   </ItemGroup>
 </Project>

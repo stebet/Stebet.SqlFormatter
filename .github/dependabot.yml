@@ -1,0 +1,36 @@
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      dotnet:
+        patterns: ["*"]
+      dotnet-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # GitHub uses the npm ecosystem for pnpm manifests and lockfiles.
+  - package-ecosystem: npm
+    directory: "/site"
+    schedule:
+      interval: weekly
+    versioning-strategy: increase
+    groups:
+      pnpm:
+        patterns: ["*"]
+      pnpm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      workflow-actions:
+        patterns: ["*"]
+      workflow-actions-security:
+        applies-to: security-updates
+        patterns: ["*"]

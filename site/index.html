@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1016">
+  <title>EditorConfig Builder · Stebet.SqlFormatter</title>
+  <meta name="description" content="Compare SQL formatting styles side by side and download an EditorConfig for Stebet.SqlFormatter. Runs entirely in your browser.">
+  <link rel="icon" href="/src/mark.svg">
+  <link rel="stylesheet" href="/src/style.css">
+  <script type="module" src="/src/app.ts"></script>
+</head>
+<body>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M10 12l-2 2.5 2 2.5m4-5 2 2.5-2 2.5"/></symbol>
+    <symbol id="list" viewBox="0 0 24 24"><path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="left" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m5 12 5 5L19 7"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 5V3H3v12h2"/></symbol>
+    <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+  </svg>
+  <header>
+    <div class="container row">
+      <div class="brand"><img src="/src/mark.svg" width="34" height="34" alt="">Stebet.SqlFormatter</div>
+      <span class="product">EditorConfig Builder</span>
+      <div class="spacer"></div>
+      <button id="use-sql" class="plain" disabled>Use my SQL</button>
+      <a class="github" href="https://github.com/stebet/Stebet.SqlFormatter" target="_blank" rel="noopener" aria-label="Stebet.SqlFormatter on GitHub">
+        <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><path d="M12 .8a11.5 11.5 0 0 0-3.64 22.4c.58.11.79-.25.79-.56v-2.13c-3.21.7-3.89-1.36-3.89-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.69 1.25 3.35.96.11-.75.4-1.26.73-1.56-2.56-.29-5.25-1.28-5.25-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.16 1.18a11.1 11.1 0 0 1 5.76 0c2.19-1.49 3.15-1.18 3.15-1.18.63 1.59.24 2.77.12 3.06.74.81 1.18 1.84 1.18 3.1 0 4.43-2.69 5.41-5.26 5.69.42.36.79 1.06.79 2.16v3.12c0 .31.21.68.8.56A11.5 11.5 0 0 0 12 .8Z"/></svg>
+      </a>
+      <button id="view" class="outline" disabled><svg><use href="#file"/></svg>View config</button>
+    </div>
+  </header>
+  <main class="container">
+    <p id="loading" role="status">Loading the SQL formatter…</p>
+    <noscript>Enable JavaScript and WebAssembly to compare SQL styles.</noscript>
+    <section id="builder" hidden>
+      <div class="progress row">
+        <span id="count"></span>
+        <div id="track" class="spacer" aria-hidden="true"></div>
+        <button id="all" class="plain"><svg><use href="#list"/></svg>All settings<svg><use href="#down"/></svg></button>
+      </div>
+      <div class="hero">
+        <div class="row title"><h1 tabindex="-1"></h1><code id="key"></code></div>
+        <p id="intro"></p>
+      </div>
+      <div id="personal" class="row" hidden>
+        <span id="filename"></span>
+        <button class="plain" id="use-example">Use example</button>
+        <div class="spacer"></div>
+        <div id="pager" class="row" hidden>
+          <button class="plain" id="earlier" aria-label="Previous lines"><svg><use href="#left"/></svg></button>
+          <span id="range"></span>
+          <button class="plain" id="later" aria-label="Next lines"><svg><use href="#right"/></svg></button>
+        </div>
+      </div>
+      <div id="choices" role="group" aria-label="Formatting options"></div>
+      <div id="custom" hidden>
+        <label for="amount">Custom value</label>
+        <input id="amount" type="number" step="1" inputmode="numeric">
+        <span id="unit"></span>
+      </div>
+      <p id="feedback" role="status"></p>
+      <div class="details row">
+        <button class="plain" id="preview"><svg><use href="#db"/></svg><span id="source-name">AdventureWorks.sql</span><span>View full script <svg><use href="#expand"/></svg></span></button>
+        <span class="spacer"></span>
+        <div class="shortcuts"><span id="keys"></span> to select <kbd>Enter</kbd> to continue</div>
+      </div>
+      <nav class="row">
+        <button class="outline" id="back"><svg><use href="#left"/></svg>Back</button>
+        <span class="spacer"></span>
+        <button class="plain" id="skip">Skip to review</button>
+        <button class="primary" id="next"><span></span><svg><use href="#right"/></svg></button>
+      </nav>
+    </section>
+  </main>
+  <dialog id="input" aria-labelledby="input-title">
+    <h2 id="input-title">Use your own SQL</h2>
+    <p>Paste SQL or open a file to compare it with your current settings. Your script stays in this tab and is never executed or saved.</p>
+    <textarea id="sql" spellcheck="false" aria-label="SQL script" placeholder="SELECT …"></textarea>
+    <p id="input-error" role="alert"></p>
+    <footer>
+      <input type="file" accept=".sql,.txt" id="file-input" hidden>
+      <button class="outline" id="open-file"><svg><use href="#file"/></svg>Open file</button>
+      <button class="primary" id="apply">Use script<svg><use href="#right"/></svg></button>
+    </footer>
+  </dialog>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <h2 id="settings-title">All settings</h2>
+    <div class="scroll" id="jump"></div>
+    <footer><button class="plain" id="reset">Reset to defaults</button><button class="outline" id="review">Review config</button></footer>
+  </dialog>
+  <dialog id="script" aria-labelledby="script-title">
+    <h2 id="script-title">AdventureWorks.sql</h2>
+    <div class="row tabs"><button id="formatted">Your style</button><button id="original">Original</button></div>
+    <pre class="scroll code"></pre>
+    <footer><small>Adapted from <a href="https://github.com/microsoft/sql-server-samples/blob/master/samples/databases/adventure-works/oltp-install-script/instawdb.sql" target="_blank" rel="noopener">Microsoft AdventureWorks</a> · <a href="adventureworks-license.txt" target="_blank">MIT license</a></small></footer>
+  </dialog>
+  <dialog id="config" aria-labelledby="config-title">
+    <h2 id="config-title">Your .editorconfig</h2>
+    <p>Extract .editorconfig into your project or copy this section into your existing file. Automatic and inherited values are omitted.</p>
+    <pre class="scroll"></pre>
+    <footer>
+      <button class="outline" id="copy-config"><svg><use href="#copy"/></svg><span aria-live="polite">Copy</span></button>
+      <button class="primary" id="download"><svg><use href="#save"/></svg>Download ZIP</button>
+    </footer>
+  </dialog>
+</body>
+</html>

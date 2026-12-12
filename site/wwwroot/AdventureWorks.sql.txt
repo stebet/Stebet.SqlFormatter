@@ -1,0 +1,188 @@
+CREATE VIEW [Production].[vProductAndDescription]
+WITH SCHEMABINDING
+AS
+-- View (indexed or standard) to display products and product descriptions by language.
+SELECT
+    p.[ProductID]
+    ,p.[Name]
+    ,pm.[Name] AS [ProductModel]
+    ,pmx.[CultureID]
+    ,pd.[Description]
+FROM [Production].[Product] p
+    INNER JOIN [Production].[ProductModel] pm
+    ON p.[ProductModelID] = pm.[ProductModelID]
+    INNER JOIN [Production].[ProductModelProductDescriptionCulture] pmx
+    ON pm.[ProductModelID] = pmx.[ProductModelID]
+    INNER JOIN [Production].[ProductDescription] pd
+    ON pmx.[ProductDescriptionID] = pd.[ProductDescriptionID];
+GO
+
+CREATE VIEW [Sales].[vSalesPersonSalesByFiscalYears]
+AS
+SELECT
+    pvt.[SalesPersonID]
+    ,pvt.[FullName]
+    ,pvt.[JobTitle]
+    ,pvt.[SalesTerritory]
+    ,pvt.[2002]
+    ,pvt.[2003]
+    ,pvt.[2004]
+FROM (SELECT
+        soh.[SalesPersonID]
+        ,p.[FirstName] + ' ' + COALESCE(p.[MiddleName], '') + ' ' + p.[LastName] AS [FullName]
+        ,e.[JobTitle]
+        ,st.[Name] AS [SalesTerritory]
+        ,soh.[SubTotal]
+        ,YEAR(DATEADD(m, 6, soh.[OrderDate])) AS [FiscalYear]
+    FROM [Sales].[SalesPerson] sp
+        INNER JOIN [Sales].[SalesOrderHeader] soh
+        ON sp.[BusinessEntityID] = soh.[SalesPersonID]
+        INNER JOIN [Sales].[SalesTerritory] st
+        ON sp.[TerritoryID] = st.[TerritoryID]
+        INNER JOIN [HumanResources].[Employee] e
+        ON soh.[SalesPersonID] = e.[BusinessEntityID]
+		INNER JOIN [Person].[Person] p
+		ON p.[BusinessEntityID] = sp.[BusinessEntityID]
+	 ) AS soh
+PIVOT
+(
+    SUM([SubTotal])
+    FOR [FiscalYear]
+    IN ([2002], [2003], [2004])
+) AS pvt;
+GO
+
+CREATE FUNCTION [dbo].[ufnGetProductDealerPrice](@ProductID [int], @OrderDate [datetime])
+RETURNS [money]
+AS
+-- Returns the dealer price for the product on a specific date.
+BEGIN
+    DECLARE @DealerPrice money;
+    DECLARE @DealerDiscount money;
+
+    SET @DealerDiscount = 0.60  -- 60% of list price
+
+    SELECT @DealerPrice = plph.[ListPrice] * @DealerDiscount
+    FROM [Production].[Product] p
+        INNER JOIN [Production].[ProductListPriceHistory] plph
+        ON p.[ProductID] = plph.[ProductID]
+            AND p.[ProductID] = @ProductID
+            AND @OrderDate BETWEEN plph.[StartDate] AND COALESCE(plph.[EndDate], CONVERT(datetime, '99991231', 112)); -- Make sure we get all the prices!
+
+    RETURN @DealerPrice;
+END;
+GO
+
+CREATE FUNCTION [dbo].[ufnGetStock](@ProductID [int])
+RETURNS [int]
+AS
+-- Returns the stock level for the product. This function is used internally only
+BEGIN
+    DECLARE @ret int;
+
+    SELECT @ret = SUM(p.[Quantity])
+    FROM [Production].[ProductInventory] p
+    WHERE p.[ProductID] = @ProductID
+        AND p.[LocationID] = '6'; -- Only look at inventory in the misc storage
+
+    IF (@ret IS NULL)
+        SET @ret = 0
+
+    RETURN @ret
+END;
+GO
+
+CREATE FUNCTION [dbo].[ufnGetSalesOrderStatusText](@Status [tinyint])
+RETURNS [nvarchar](15)
+AS
+-- Returns the sales order status text representation for the status value.
+BEGIN
+    DECLARE @ret [nvarchar](15);
+
+    SET @ret =
+        CASE @Status
+            WHEN 1 THEN 'In process'
+            WHEN 2 THEN 'Approved'
+            WHEN 3 THEN 'Backordered'
+            WHEN 4 THEN 'Rejected'
+            WHEN 5 THEN 'Shipped'
+            WHEN 6 THEN 'Cancelled'
+            ELSE '** Invalid **'
+        END;
+
+    RETURN @ret
+END;
+GO
+
+CREATE PROCEDURE [dbo].[uspGetBillOfMaterials]
+    @StartProductID [int],
+    @CheckDate [datetime]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- Use recursive query to generate a multi-level Bill of Material (i.e. all level 1
+    -- components of a level 0 assembly, all level 2 components of a level 1 assembly)
+    -- The CheckDate eliminates any components that are no longer used in the product on this date.
+    WITH [BOM_cte]([ProductAssemblyID], [ComponentID], [ComponentDesc], [PerAssemblyQty], [StandardCost], [ListPrice], [BOMLevel], [RecursionLevel]) -- CTE name and columns
+    AS (
+        SELECT b.[ProductAssemblyID], b.[ComponentID], p.[Name], b.[PerAssemblyQty], p.[StandardCost], p.[ListPrice], b.[BOMLevel], 0 -- Get the initial list of components for the bike assembly
+        FROM [Production].[BillOfMaterials] b
+            INNER JOIN [Production].[Product] p
+            ON b.[ComponentID] = p.[ProductID]
+        WHERE b.[ProductAssemblyID] = @StartProductID
+            AND @CheckDate >= b.[StartDate]
+            AND @CheckDate <= ISNULL(b.[EndDate], @CheckDate)
+        UNION ALL
+        SELECT b.[ProductAssemblyID], b.[ComponentID], p.[Name], b.[PerAssemblyQty], p.[StandardCost], p.[ListPrice], b.[BOMLevel], [RecursionLevel] + 1 -- Join recursive member to anchor
+        FROM [BOM_cte] cte
+            INNER JOIN [Production].[BillOfMaterials] b
+            ON b.[ProductAssemblyID] = cte.[ComponentID]
+            INNER JOIN [Production].[Product] p
+            ON b.[ComponentID] = p.[ProductID]
+        WHERE @CheckDate >= b.[StartDate]
+            AND @CheckDate <= ISNULL(b.[EndDate], @CheckDate)
+        )
+    -- Outer select from the CTE
+    SELECT b.[ProductAssemblyID], b.[ComponentID], b.[ComponentDesc], SUM(b.[PerAssemblyQty]) AS [TotalQuantity] , b.[StandardCost], b.[ListPrice], b.[BOMLevel], b.[RecursionLevel]
+    FROM [BOM_cte] b
+    GROUP BY b.[ComponentID], b.[ComponentDesc], b.[ProductAssemblyID], b.[BOMLevel], b.[RecursionLevel], b.[StandardCost], b.[ListPrice]
+    ORDER BY b.[BOMLevel], b.[ProductAssemblyID], b.[ComponentID]
+    OPTION (MAXRECURSION 25)
+END;
+GO
+
+CREATE PROCEDURE [dbo].[uspGetEmployeeManagers]
+    @BusinessEntityID [int]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- Use recursive query to list out all Employees required for a particular Manager
+    WITH [EMP_cte]([BusinessEntityID], [OrganizationNode], [FirstName], [LastName], [JobTitle], [RecursionLevel]) -- CTE name and columns
+    AS (
+        SELECT e.[BusinessEntityID], e.[OrganizationNode], p.[FirstName], p.[LastName], e.[JobTitle], 0 -- Get the initial Employee
+        FROM [HumanResources].[Employee] e
+			INNER JOIN [Person].[Person] as p
+			ON p.[BusinessEntityID] = e.[BusinessEntityID]
+        WHERE e.[BusinessEntityID] = @BusinessEntityID
+        UNION ALL
+        SELECT e.[BusinessEntityID], e.[OrganizationNode], p.[FirstName], p.[LastName], e.[JobTitle], [RecursionLevel] + 1 -- Join recursive member to anchor
+        FROM [HumanResources].[Employee] e
+            INNER JOIN [EMP_cte]
+            ON e.[OrganizationNode] = [EMP_cte].[OrganizationNode].GetAncestor(1)
+            INNER JOIN [Person].[Person] p
+            ON p.[BusinessEntityID] = e.[BusinessEntityID]
+    )
+    -- Join back to Employee to return the manager name
+    SELECT [EMP_cte].[RecursionLevel], [EMP_cte].[BusinessEntityID], [EMP_cte].[FirstName], [EMP_cte].[LastName],
+        [EMP_cte].[OrganizationNode].ToString() AS [OrganizationNode], p.[FirstName] AS 'ManagerFirstName', p.[LastName] AS 'ManagerLastName'  -- Outer select from the CTE
+    FROM [EMP_cte]
+        INNER JOIN [HumanResources].[Employee] e
+        ON [EMP_cte].[OrganizationNode].GetAncestor(1) = e.[OrganizationNode]
+        INNER JOIN [Person].[Person] p
+        ON p.[BusinessEntityID] = e.[BusinessEntityID]
+    ORDER BY [RecursionLevel], [EMP_cte].[OrganizationNode].ToString()
+    OPTION (MAXRECURSION 25)
+END;
+GO

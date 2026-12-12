@@ -2,6 +2,10 @@
 
 A dependency-free .NET 11 command-line formatter and style linter for standard SQL and SQL Server T-SQL. Use `sqlformat lint` in CI and `sqlformat format` to apply the same rules locally. Each file uses the dialect and settings from its EditorConfig hierarchy. [Configuration and rule examples](docs/index.md)
 
+## EditorConfig builder
+
+The [browser wizard](site/README.md) lets you choose formatting options side by side using AdventureWorks examples or your own SQL. It runs the same .NET formatter locally in WebAssembly. Copy the resulting SQL section into an existing EditorConfig or extract the downloaded ZIP in your project.
+
 ## Example
 
 **Before**

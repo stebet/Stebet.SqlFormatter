@@ -1,0 +1,21 @@
+{
+  "name": "stebet-sqlformatter-site",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.8.1",
+  "scripts": {
+    "wasm": "dotnet publish Stebet.SqlFormat.Web.csproj -c Release -o ../artifacts/wasm",
+    "dev": "pnpm run wasm && vite",
+    "check": "tsc --noEmit",
+    "build": "pnpm run check && pnpm run wasm && vite build",
+    "preview": "wrangler pages dev --ip 127.0.0.1 --port 8788",
+    "deploy": "wrangler pages deploy",
+    "test": "dotnet build ../src/Stebet.SqlFormat -c Release && node test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "wrangler": "4.173.1"
+  }
+}

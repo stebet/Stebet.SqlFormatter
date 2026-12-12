@@ -1,0 +1,40 @@
+# EditorConfig builder
+
+Choose an option with a click or a number key, then press Enter for the next setting. Use **All settings** to jump to a rule or reset your choices. **View config** lets you copy the SQL section or download a ZIP containing `.editorconfig`. The ZIP preserves the leading dot in browsers that rename downloads.
+
+The built-in comparisons isolate individual layout rules. **View full script** applies the entire configuration. **Use my SQL** accepts pasted text, UTF-8 files and UTF-16 files with a byte order mark. Its comparisons use your current choices and start near the first difference. Switch to **Use example** when your script lacks the relevant construct. You can reopen your script with **Use my SQL** until you reload the page.
+
+The site saves only settings and the current step to local storage. Scripts stay in memory in the tab. The browser runs the shared .NET formatter, option parser and lexer through WebAssembly. It never executes SQL or connects to a database.
+
+## Build and preview
+
+Use the .NET 11 SDK, Node 24 and the pnpm version pinned in [package.json](package.json). From the repository root, run
+
+```console
+cd site
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm run preview
+```
+
+Open [the Wrangler preview](http://127.0.0.1:8788). For local development use `pnpm run dev` to run Vite with hot reload. Restart it after changing the C# code. Both modes publish the .NET runtime to `artifacts/wasm/wwwroot` at the repository root. Vite serves these files unchanged and bundles the TypeScript interface separately.
+
+## Verify
+
+After building, run the following in `site`.
+
+```console
+pnpm test
+```
+
+The checks compare the settings list and formatted scripts with the CLI and exercise each comparison against the published WebAssembly module.
+
+## Cloudflare Pages
+
+The [Wrangler configuration](wrangler.jsonc) points to `site/dist`. CI builds and checks this directory and saves it as the **cloudflare-pages** artifact. To publish later, sign in with Wrangler, choose an available project name in the configuration, and run `pnpm run deploy` in `site` after building. No server functions are needed.
+
+## Example and fonts
+
+The T-SQL sample combines focused adaptations with seven views, functions and stored procedures selected from Microsoft's [AdventureWorks installation script](https://github.com/microsoft/sql-server-samples/blob/master/samples/databases/adventure-works/oltp-install-script/instawdb.sql). It includes a fiscal-year pivot and recursive queries for parts and employee reporting lines. The sample is for formatting and is not a runnable installer. [Microsoft MIT license](wwwroot/adventureworks-license.txt)
+
+Geist and Geist Mono are self-hosted Latin variable fonts from Fontsource 5.3.1. [Geist license](wwwroot/fonts/geist-LICENSE.txt) · [Geist Mono license](wwwroot/fonts/geist-mono-LICENSE.txt)
