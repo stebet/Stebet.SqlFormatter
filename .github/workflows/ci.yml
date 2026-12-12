@@ -77,6 +77,13 @@ jobs:
           path: artifacts/analyzer-package/*.nupkg
           if-no-files-found: error
 
+  deploy-site:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: tests
+    uses: ./.github/workflows/deploy-site.yml
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
   packages:
     needs: tests
     uses: ./.github/workflows/package.yml

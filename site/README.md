@@ -31,7 +31,9 @@ The checks compare the settings list and formatted scripts with the CLI and exer
 
 ## Cloudflare Pages
 
-The [Wrangler configuration](wrangler.jsonc) points to `site/dist`. CI builds and checks this directory and saves it as the **cloudflare-pages** artifact. To publish later, sign in with Wrangler, choose an available project name in the configuration, and run `pnpm run deploy` in `site` after building. No server functions are needed.
+The [Wrangler configuration](wrangler.jsonc) points to `site/dist`. CI builds and checks this directory and saves it as the **cloudflare-pages** artifact. After tests pass on a push to `main`, the [deployment workflow](../.github/workflows/deploy-site.yml) publishes that same artifact to [sqlformat.stebet.net](https://sqlformat.stebet.net). Pull requests only build and test. To redeploy, run **Build and test** manually on `main`. Superseded commits are skipped.
+
+Deployment uses the GitHub Actions variable `CLOUDFLARE_ACCOUNT_ID` and secret `CLOUDFLARE_API_TOKEN`. The token only needs Pages Write on the Cloudflare account that owns the project. The custom domain and DNS record are managed separately in Cloudflare.
 
 ## Example and fonts
 

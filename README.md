@@ -4,7 +4,7 @@ A dependency-free .NET 11 command-line formatter and style linter for standard S
 
 ## EditorConfig builder
 
-The [browser wizard](site/README.md) lets you choose formatting options side by side using AdventureWorks examples or your own SQL. It runs the same .NET formatter locally in WebAssembly. Copy the resulting SQL section into an existing EditorConfig or extract the downloaded ZIP in your project.
+The [browser wizard](https://sqlformat.stebet.net) lets you choose formatting options side by side using AdventureWorks examples or your own SQL. It runs the same .NET formatter locally in WebAssembly. Copy the resulting SQL section into an existing EditorConfig or extract the downloaded ZIP in your project. [Build and deployment details](site/README.md)
 
 ## Example
 
