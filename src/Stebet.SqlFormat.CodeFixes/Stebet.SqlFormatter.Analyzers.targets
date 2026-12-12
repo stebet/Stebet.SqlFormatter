@@ -1,4 +1,11 @@
 <Project>
+  <ItemGroup Condition="'$(SqlFormatIncludeSqlFiles)' == 'true'">
+    <_SqlFormatterDiscovered Include="**/*.sql"
+                             Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)" />
+    <_SqlFormatterDiscovered Remove="@(AdditionalFiles)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
+    <AdditionalFiles Include="@(_SqlFormatterDiscovered)" />
+  </ItemGroup>
+
   <!-- The SDK discovers EditorConfig from Compile items. SQL-only folders can have their own rules. -->
   <Target Name="IncludeSqlFormatterEditorConfigs" BeforeTargets="GenerateMSBuildEditorConfigFile;CoreCompile"
           Condition="'$(DiscoverEditorConfigFiles)' != 'false'">

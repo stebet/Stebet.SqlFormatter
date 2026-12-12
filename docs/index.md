@@ -38,6 +38,8 @@ These rules also run on SQL additional files in Roslyn projects. [Analyzer and c
 
 ## How settings are resolved
 
+Run `sqlformat config path/to/query.sql` to see the settings for a specific path. The CLI resolves the same sections it uses for formatting without opening the SQL file. Each row shows the winning file and line, a built-in default or the setting that supplies the value. An `unset` annotation shows where an inherited value was cleared. For `end_of_line`, `auto` means the formatter uses the first line ending in the input and falls back to LF.
+
 The nearest applicable setting wins. The CLI reads parent configurations first and matching sections from top to bottom. `root = true` stops the directory search. `unset` removes the inherited value and restores the built-in behavior. Supported globs include `*`, `**`, `?`, character classes, and alternatives such as `{views,tables}`. Numeric brace ranges are outside the supported subset. Invalid values for supported SQL settings and unknown `sql_*` keys produce exit code 2. [EditorConfig specification](https://spec.editorconfig.org/)
 
 The built-in style takes its casing, alignment and collapse thresholds from the HIBP Redgate profile. The formatter uses object-name spelling from the script and copies multiline comment interiors verbatim. Thresholds count UTF-16 code units in the compact SQL spelling, including normalized spaces. Reaching the threshold enables expanded layout. Zero forces expansion for eligible constructs. The profile leaves line width unspecified, so the default is 120 columns. [Repository configuration](../.editorconfig) · [HIBP profile](../HIBP-SQL-Format.json) · [SQL Style Guide](https://www.sqlstyle.guide/#query-syntax)

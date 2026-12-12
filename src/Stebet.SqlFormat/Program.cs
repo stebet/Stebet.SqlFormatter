@@ -1,63 +1,128 @@
+using System.Buffers;
+using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Buffers;
 
 namespace Stebet.SqlFormat;
 
 internal static class Program
 {
-    private static int Main(string[] args) => Cli.Run(args, Console.Out, Console.Error);
+    private static int Main(string[] args)
+    {
+        if (Console.IsOutputRedirected) Console.OutputEncoding = new UTF8Encoding(false);
+        return Cli.Run(args, Console.Out, Console.Error);
+    }
 }
 
 internal static class Cli
 {
-    private const string Usage = """
+    private const string FormatUsage = """
         sqlformat format [options] <file-or-directory> [...]   Format files in place.
+        sqlformat format --stdout <file>                      Write formatted SQL to stdout.
+        sqlformat format - [--stdin-filename <file>]          Format stdin to stdout.
+        """;
+    private const string ConfigUsage = """
+        sqlformat config <file>                               Show effective settings and their sources.
+        """;
+    private const string LintUsage = """
         sqlformat lint   [options] <file-or-directory> [...]   Report the first style difference in each file.
+        sqlformat --check [options] <file-or-directory> [...]  Alias for lint.
+        """;
+    private const string Options = """
 
+        -                 Read SQL from stdin as the only input.
+        --stdin-filename <file>
+                          Resolve settings and label stdin using this path (default: stdin.sql).
+        --diff            Preview changes as a unified diff without writing files.
         -r, --recursive   Search directories and their descendants for .sql files (default).
         --no-recursive    Search only the named directories' top level.
         --                Treat all following arguments as paths.
+        -h, --help        Show help.
 
         Settings come from each file's .editorconfig hierarchy.
-        Exit status: 0 clean or formatted, 1 lint differences, 2 error.
+        Exit status: 0 clean or formatted, 1 lint or diff found changes, 2 error.
         """;
 
-    public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
+    private static void Help(TextWriter output, string? command = null)
     {
-        if (args is ["--help"] or ["-h"]) { stdout.WriteLine(Usage); return 0; }
-        if (args.Length < 2 || args[0] is not ("format" or "lint"))
-        { stderr.WriteLine(Usage); return 2; }
+        if (command is null or "format") output.WriteLine(FormatUsage);
+        if (command is null or "lint" or "--check") output.WriteLine(LintUsage);
+        if (command is null or "config") output.WriteLine(ConfigUsage);
+        if (command == "config") return;
+        if (command is null) output.WriteLine("sqlformat --version                                   Show the sqlformat version.");
+        if (command == "format") output.WriteLine("  --check         Check formatting without changing files (same as lint).");
+        output.WriteLine(Options);
+    }
+
+    public static int Run(string[] args, TextWriter stdout, TextWriter stderr, TextReader? stdin = null)
+    {
+        if (args is ["--help"] or ["-h"]) { Help(stdout); return 0; }
+        if (args is ["--version"])
+        {
+            var version = typeof(Cli).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+            stdout.WriteLine($"sqlformat {version.Split('+')[0]}");
+            return 0;
+        }
+        if (args.Length == 0 || args[0] is not ("format" or "lint" or "--check" or "config"))
+        { Help(stderr); return 2; }
+        bool explain = args[0] == "config";
+        bool format = args[0] == "format";
+        bool diff = false, readStdin = false, writeSql = false;
+        string? stdinFilename = null;
         bool recursive = true;
         int separator = Array.IndexOf(args, "--", 1);
         int optionEnd = separator < 0 ? args.Length : separator;
-        int pathCount = args.Length - 1;
-        if (separator >= 0) pathCount--;
-        for (int i = 1; i < optionEnd; i++)
-        {
-            switch (args[i])
-            {
-                case "-r" or "--recursive": recursive = true; break;
-                case "--no-recursive": recursive = false; break;
-                default:
-                    if (!args[i].StartsWith('-')) continue;
-                    stderr.WriteLine($"Unknown option '{args[i]}'.");
-                    return 2;
-            }
-            pathCount--;
-        }
-        if (pathCount == 0) { stderr.WriteLine(Usage); return 2; }
-
-        var configuration = new Configuration();
-        var seen = pathCount > 1 ? new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal) : null;
-        int status = 0;
+        var paths = new List<string>();
         for (int i = 1; i < args.Length; i++)
         {
-            var arg = args[i];
-            if (i == separator || i < optionEnd && arg.StartsWith('-')) continue;
+            if (i == separator) continue;
+            if (i > optionEnd || !args[i].StartsWith('-')) { paths.Add(args[i]); continue; }
+            switch (args[i])
+            {
+                case "-h" or "--help": Help(stdout, args[0]); return 0;
+                case var option when explain: return InvalidArgument($"Unknown config option '{option}'.");
+                case "-": readStdin = true; paths.Add("-"); break;
+                case "--stdout": writeSql = true; break;
+                case var option when option == "--stdin-filename" || option.StartsWith("--stdin-filename=", StringComparison.Ordinal):
+                    if (stdinFilename is not null) return InvalidArgument("Specify --stdin-filename only once.");
+                    if (option == "--stdin-filename")
+                    {
+                        if (++i >= optionEnd || args[i].StartsWith('-')) return InvalidArgument("--stdin-filename requires a path.");
+                        stdinFilename = args[i];
+                    }
+                    else stdinFilename = option["--stdin-filename=".Length..];
+                    if (string.IsNullOrWhiteSpace(stdinFilename)) return InvalidArgument("--stdin-filename requires a path.");
+                    break;
+                case "--check" when args[0] == "format": format = false; break;
+                case "--diff": diff = true; format = false; break;
+                case "-r" or "--recursive": recursive = true; break;
+                case "--no-recursive": recursive = false; break;
+                default: return InvalidArgument($"Unknown option '{args[i]}'.");
+            }
+        }
+        if (paths.Count == 0) { Help(stderr, args[0]); return 2; }
+        if (stdinFilename is not null && !readStdin) return InvalidArgument("--stdin-filename requires '-' as the input.");
+        if (writeSql && !format) return InvalidArgument("--stdout requires format without --check or --diff.");
+        if ((readStdin || writeSql || explain) && paths.Count != 1)
+            return InvalidArgument("Specify a single input for stdin, --stdout or config.");
+        if (readStdin)
+        {
+            paths[0] = stdinFilename ?? "stdin.sql";
+            writeSql = format;
+        }
+
+        long start = Stopwatch.GetTimestamp();
+        var configuration = new Configuration();
+        var seen = paths.Count > 1 ? new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal) : null;
+        int processed = 0, changed = 0, errors = 0;
+        foreach (var arg in paths)
+        {
             try
             {
                 var path = Path.GetFullPath(arg);
+                if ((readStdin || writeSql || explain) && (Directory.Exists(path) || Path.EndsInDirectorySeparator(path)))
+                    return InvalidArgument($"Expected a file path, got directory '{arg}'.");
                 if (Directory.Exists(path))
                 {
                     var options = new EnumerationOptions
@@ -71,48 +136,94 @@ internal static class Cli
             }
             catch (Exception e) when (Handled(e)) { Error(arg, e); }
         }
-        return status;
+        if (writeSql || explain) return errors == 0 ? 0 : 2;
+        if (processed == 0)
+        {
+            if (errors > 0) return 2;
+            stderr.WriteLine("Warning: No SQL files found.");
+            return 0;
+        }
+        var elapsed = Stopwatch.GetElapsedTime(start);
+        string outcome = format ? $"{changed} formatted" : changed == 1 ? "1 needs formatting" : $"{changed} need formatting";
+        string failures = errors == 0 ? "" : errors == 1 ? ", 1 error" : $", {errors} errors";
+        stderr.WriteLine($"Checked {processed} {(processed == 1 ? "file" : "files")} in {elapsed.TotalMilliseconds:F0} ms. {outcome}{failures}.");
+        if (errors > 0) return 2;
+        if (format || changed == 0) return 0;
+        if (!readStdin) stderr.WriteLine(FixHint(args, optionEnd));
+        return 1;
+
+        int InvalidArgument(string message)
+        {
+            stderr.WriteLine(message);
+            return 2;
+        }
 
         void Process(string path)
         {
             if (seen is not null && !seen.Add(path)) return;
             try
             {
+                if (explain) { configuration.Explain(path, stdout); return; }
                 var style = configuration.Resolve(path);
                 Span<char> smallFile = stackalloc char[1024];
-                using var file = SqlFile.Read(path, smallFile);
+                using var file = readStdin ? SqlFile.ReadStandardInput(stdin) : SqlFile.Read(path, smallFile);
                 try
                 {
-                    bool format = args[0] == "format";
-                    using var result = SqlFormatter.Process(file.Text, style, format);
-                    if (result.Difference < 0) return;
-                    if (format)
+                    using var result = SqlFormatter.Process(file.Text, style, format || diff);
+                    if (writeSql) stdout.Write(result.Text);
+                    else if (result.Difference >= 0)
                     {
-                        file.Replace(path, result.Text);
-                        stdout.WriteLine(path);
+                        if (diff)
+                        {
+                            UnifiedDiff.Write(stdout, path, file.Text, result.Text);
+                        }
+                        else if (format)
+                        {
+                            file.Replace(path, result.Text);
+                            stdout.WriteLine(path);
+                        }
+                        else
+                        {
+                            var (line, column) = Locate(file.Text, result.Difference);
+                            stdout.WriteLine($"{path}({line},{column}): SQL001 formatting differs");
+                        }
+                        changed++;
                     }
-                    else
-                    {
-                        var (line, column) = Locate(file.Text, result.Difference);
-                        stdout.WriteLine($"{path}({line},{column}): SQL001 formatting differs");
-                        status = Math.Max(1, status);
-                    }
+                    processed++;
                 }
                 catch (SqlException ex)
                 {
                     var (line, column) = Locate(file.Text, ex.Offset);
                     stderr.WriteLine($"{path}({line},{column}): {ex.Message}");
-                    status = 2;
+                    errors++;
                 }
             }
+            catch (SettingException e) { Error(configuration.SettingLocation(path, e.Key), e); }
             catch (Exception e) when (Handled(e)) { Error(path, e); }
         }
 
         void Error(string path, Exception e)
         {
             stderr.WriteLine($"{path}: {e.Message}");
-            status = 2;
+            errors++;
         }
+    }
+
+    private static string FixHint(string[] args, int optionEnd)
+    {
+        var command = new StringBuilder().AppendLine("To apply these changes, run").Append("  sqlformat format");
+        for (int i = 1; i < args.Length; i++)
+        {
+            string arg = args[i];
+            if (i < optionEnd && arg is "--check" or "--diff") continue;
+            // Avoid suggesting shell syntax for unusual filenames.
+            if (arg.Any(c => !char.IsLetterOrDigit(c) && !"./_- :\\".Contains(c)))
+                return "Run sqlformat format with the same paths and traversal options to fix.";
+            command.Append(' ');
+            if (arg.Contains(' ') || arg.Contains('\\')) command.Append('\'').Append(arg).Append('\'');
+            else command.Append(arg);
+        }
+        return command.ToString();
     }
 
     private static bool Handled(Exception e) => e is IOException or UnauthorizedAccessException or FormatException or ArgumentException or RegexMatchTimeoutException;
@@ -141,6 +252,17 @@ internal readonly ref struct SqlFile(ReadOnlySpan<char> text, Encoding encoding,
         new UTF32Encoding(false, true, true), new UTF32Encoding(true, true, true),
         new UTF8Encoding(true, true), new UnicodeEncoding(false, true, true), new UnicodeEncoding(true, true, true)
     ];
+
+    public static SqlFile ReadStandardInput(TextReader? input)
+    {
+        using var redirected = input is null && Console.IsInputRedirected
+            ? new StreamReader(Console.OpenStandardInput(), Utf8, detectEncodingFromByteOrderMarks: false)
+            : null;
+        var text = (input ?? redirected ?? Console.In).ReadToEnd().AsSpan();
+        if (!text.IsEmpty && text[0] == '\uFEFF') text = text[1..];
+        if (text.Contains('\0')) throw new FormatException("Unexpected NUL character. Use UTF-8 for stdin.");
+        return new(text, Utf8, null);
+    }
 
     public static SqlFile Read(string path, Span<char> scratch)
     {

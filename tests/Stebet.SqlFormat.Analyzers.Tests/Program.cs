@@ -26,6 +26,7 @@ var diagnostics = await Analyze(project);
 var drift = diagnostics.Single();
 Check(drift.Id == "SQL001" && drift.Location.GetLineSpan().Path == sql.FilePath
     && drift.Location.GetLineSpan().StartLinePosition == new LinePosition(1, 0), "per-file config and location");
+Check(drift.Descriptor.HelpLinkUri.EndsWith("/docs/roslyn.md#sql001", StringComparison.Ordinal), "formatting help link");
 
 var fixes = new List<CodeAction>();
 var fixer = new SqlFileCodeFix();
@@ -41,6 +42,8 @@ project = project.AddAdditionalDocument("notes.txt", SourceText.From("select 'in
 var errors = await Analyze(project);
 Check(errors.Length == 2 && errors.All(d => d.Id == "SQL002") && errors.Any(d => d.GetMessage().Contains("sql_keyword_case")),
     "invalid SQL, invalid config and non-SQL exclusion");
+Check(errors.All(d => d.Descriptor.HelpLinkUri.EndsWith("/docs/roslyn.md#sql002", StringComparison.Ordinal)), "input error help link");
+Check(errors.Any(d => d.GetMessage().Contains("Expected 'upper', 'lower' or 'preserve'.")), "valid settings in diagnostic");
 Check(!fixer.FixableDiagnosticIds.Contains("SQL002"), "malformed input has no formatting fix");
 Console.WriteLine("Roslyn analyzer and additional-document code fix passed.");
 

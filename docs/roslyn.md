@@ -1,22 +1,44 @@
 # SQL formatting in Roslyn projects
 
-`Stebet.SqlFormatter.Analyzers` checks standalone SQL files included as `AdditionalFiles` in a C# or Visual Basic project. Download the **roslyn-analyzer** artifact from CI, extract the package into a local NuGet source, and add the following to the consuming project. Adjust the glob to the location of your scripts.
+`Stebet.SqlFormatter.Analyzers` checks standalone SQL files included as `AdditionalFiles` in a C# or Visual Basic project. Download the **roslyn-analyzer** artifact from CI, extract the package into a local NuGet source, and add the following to the consuming project.
+
+```xml
+<PropertyGroup>
+  <SqlFormatIncludeSqlFiles>true</SqlFormatIncludeSqlFiles>
+</PropertyGroup>
+<ItemGroup>
+  <PackageReference Include="Stebet.SqlFormatter.Analyzers" Version="0.1.0" PrivateAssets="all" />
+</ItemGroup>
+```
+
+Automatic discovery is off by default. Enabling it adds `**/*.sql` under the project directory, respects the SDK's default exclusions such as `bin` and `obj`, and skips files already included as `AdditionalFiles`. To enable it across projects using the package, set the property in `Directory.Build.props`.
+
+To check only selected scripts, leave the property off and specify the files explicitly.
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Stebet.SqlFormatter.Analyzers" Version="0.1.0" PrivateAssets="all" />
   <AdditionalFiles Include="Database/**/*.sql" />
 </ItemGroup>
 ```
 
-Run `dotnet build` to check the files. The analyzer uses the effective EditorConfig settings Roslyn supplies for each additional file. It reports `SQL001` at the first formatting difference in each file. In a Roslyn editor that offers fixes for additional documents, select **Format SQL file** to apply the same formatter used by the CLI to the whole file. The fix updates the workspace document and preserves its encoding. Use `sqlformat format --recursive Database` for a project-wide fix.
-
-`SQL002` reports invalid formatter settings or malformed SQL input. Correct the reported problem before applying formatting. To enforce formatting on a build, add `SQL001` to the project’s `WarningsAsErrors`.
+Run `dotnet build` to check the files. The analyzer uses the effective EditorConfig settings Roslyn supplies for each additional file. For example, these settings enable T-SQL and scoped joins.
 
 ```ini
 [*.sql]
 sql_dialect = tsql
 sql_join_indentation = scoped
 ```
+
+## SQL001
+
+**SQL formatting differs.** This warning marks the first difference in each file. In a Roslyn editor that offers fixes for additional documents, select **Format SQL file** to reformat the entire document and preserve its encoding. Use `sqlformat format Database` to fix a directory and its subdirectories.
+
+To enforce formatting on a build, add `SQL001` to the project’s `WarningsAsErrors`.
+
+## SQL002
+
+**Invalid SQL input or formatter settings.** For a settings error, check the accepted values in the diagnostic and the matching `.editorconfig` sections. Run `sqlformat config path/to/file.sql` to locate the setting in the CLI’s configuration hierarchy. For malformed SQL, check the reported location for an unterminated string, comment or unmatched parenthesis. Correct the error before formatting.
+
+## Compatibility
 
 The diagnostic analyzer and editor code fix target .NET Standard 2.0 and use Roslyn 4.14 APIs. The CLI and the analyzer share the lexer, rule implementations and option parser. The .NET 11 CLI uses the .NET 11 build of the engine and its own directory traversal. The analyzer package contains the portable engine, diagnostic analyzer and code fix. The host supplies the Roslyn assemblies. [Roslyn additional-document code fix API](https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.codefixes.exportcodefixproviderattribute.documentkinds)

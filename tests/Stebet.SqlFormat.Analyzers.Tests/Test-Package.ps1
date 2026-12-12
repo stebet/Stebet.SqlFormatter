@@ -14,7 +14,7 @@ $project = Join-Path $path 'Consumer.csproj'
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Stebet.SqlFormatter.Analyzers" Version="$version" PrivateAssets="all" />
-    <AdditionalFiles Include="Database/**/*.sql" />
+    <AdditionalFiles Include="Database/**/*.sql" Condition="'`$(UseExplicitSqlFiles)' == 'true'" />
   </ItemGroup>
 </Project>
 "@ | Set-Content -LiteralPath $project
@@ -27,11 +27,23 @@ $sql = Join-Path $database 'test.sql'
 $packages = Join-Path $path 'packages'
 dotnet restore $project --source $package[0].DirectoryName --packages $packages
 if ($LASTEXITCODE) { throw 'Consumer restore failed.' }
-$output = dotnet build $project --no-restore 2>&1 | Out-String
-if ($LASTEXITCODE -eq 0 -or $output -notmatch 'test\.sql\(1,1\).*error SQL001' -or $output -match 'CS8032|AD0001') {
-    throw "Expected a SQL001 diagnostic at the first character. $output"
+dotnet build $project --no-restore
+if ($LASTEXITCODE) { throw 'SQL discovery must be opt-in.' }
+foreach ($property in 'UseExplicitSqlFiles', 'SqlFormatIncludeSqlFiles') {
+    $output = dotnet build $project --no-restore --no-incremental "-p:$property=true" 2>&1 | Out-String
+    if ($LASTEXITCODE -eq 0 -or $output -notmatch 'test\.sql\(1,1\).*error SQL001' -or $output -match 'CS8032|AD0001') {
+        throw "Expected a SQL001 diagnostic at the first character with $property enabled. $output"
+    }
+}
+foreach ($folder in 'bin', 'obj') {
+    [IO.File]::WriteAllText((Join-Path $path "$folder/generated.sql"), "select 'invalid")
+}
+$items = dotnet msbuild $project -getItem:AdditionalFiles -p:SqlFormatIncludeSqlFiles=true -p:UseExplicitSqlFiles=true | ConvertFrom-Json
+$scripts = @($items.Items.AdditionalFiles | Where-Object { $_.Extension -eq '.sql' })
+if ($scripts.Count -ne 1 -or $scripts[0].FullPath -ne $sql) {
+    throw "Expected only the explicitly included file, without duplicates or build outputs. $($scripts.FullPath)"
 }
 dotnet (Join-Path $repo 'src/Stebet.SqlFormat/bin/Release/net11.0/sqlformat.dll') format $sql
 if ($LASTEXITCODE) { throw 'CLI formatting failed.' }
-dotnet build $project --no-restore
+dotnet build $project --no-restore -p:SqlFormatIncludeSqlFiles=true
 if ($LASTEXITCODE) { throw 'Formatted SQL still has diagnostics.' }

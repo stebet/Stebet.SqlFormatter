@@ -5,6 +5,11 @@ namespace Stebet.SqlFormat;
 internal enum LetterCase { Upper, Lower, Preserve }
 internal enum SqlDialect { TSql, Standard }
 
+internal sealed class SettingException(string key, string message) : FormatException(message)
+{
+    public string Key { get; } = key;
+}
+
 internal sealed record Style
 {
     public SqlDialect Dialect { get; init; } = SqlDialect.TSql;
@@ -48,7 +53,7 @@ internal sealed record Style
             {
                 "indent_style" => style with { UseTabs = Choice(key, value, "tab", "space") },
                 "indent_size" => style with { IndentSize = value == "tab" ? tabWidth : Number(key, value, 1, 256) },
-                "end_of_line" => style with { Newline = value switch { "lf" => "\n", "crlf" => "\r\n", "cr" => "\r", _ => throw Invalid(key, value) } },
+                "end_of_line" => style with { Newline = value switch { "lf" => "\n", "crlf" => "\r\n", "cr" => "\r", _ => throw Invalid(key, value, "'lf', 'crlf' or 'cr'") } },
                 "insert_final_newline" => style with { FinalNewline = Choice(key, value, "true", "false") },
                 "max_line_length" => style with { LineLength = value == "off" ? int.MaxValue : Number(key, value, 1) },
                 "sql_keyword_case" => style with { Keywords = Casing(key, value) },
@@ -61,14 +66,14 @@ internal sealed record Style
                 "sql_subquery_collapse_length" => style with { SubqueryLength = Number(key, value) },
                 "sql_parentheses_collapse_length" => style with { ParenthesesLength = Number(key, value) },
                 "sql_ddl_collapse_length" => style with { DdlLength = Number(key, value) },
-                "sql_dialect" => style with { Dialect = value switch { "standard" => SqlDialect.Standard, "tsql" => SqlDialect.TSql, _ => throw Invalid(key, value) } },
+                "sql_dialect" => style with { Dialect = Choice(key, value, "standard", "tsql") ? SqlDialect.Standard : SqlDialect.TSql },
                 "sql_tsql_control_flow_collapse_length" => style with { ControlFlowLength = Number(key, value) },
                 "sql_tsql_batch_separator_case" => style with { BatchCase = Casing(key, value) },
                 "sql_tsql_blank_line_after_go" => style with { BlankLineAfterGo = Choice(key, value, "true", "false") },
                 "sql_tsql_blank_line_after_variable_group" => style with { BlankLineAfterVariableGroup = Choice(key, value, "true", "false") },
                 "sql_tsql_declare_assignment_new_line" => style with { DeclareAssignmentNewLine = Choice(key, value, "true", "false") },
                 "sql_case_collapse_length" => style with { CaseLength = Number(key, value) },
-                _ when key.StartsWith("sql_", StringComparison.Ordinal) => throw new FormatException($"Unknown SQL setting '{key}'."),
+                _ when key.StartsWith("sql_", StringComparison.Ordinal) => throw new SettingException(key, $"Unknown SQL setting '{key}'."),
                 _ => style
             };
         }
@@ -77,16 +82,22 @@ internal sealed record Style
         return style;
     }
 
-    private static FormatException Invalid(string key, string value) => new($"Invalid {key} value '{value}'.");
+    private static SettingException Invalid(string key, string value, string expected) =>
+        new(key, $"Invalid {key} value '{value}'. Expected {expected}.");
     private static bool Choice(string key, string value, string yes, string no)
     {
         if (value == yes) return true;
         if (value == no) return false;
-        throw Invalid(key, value);
+        throw Invalid(key, value, $"'{yes}' or '{no}'");
     }
     private static LetterCase Casing(string key, string value) => value switch
-        { "upper" => LetterCase.Upper, "lower" => LetterCase.Lower, "preserve" => LetterCase.Preserve, _ => throw Invalid(key, value) };
+        { "upper" => LetterCase.Upper, "lower" => LetterCase.Lower, "preserve" => LetterCase.Preserve, _ => throw Invalid(key, value, "'upper', 'lower' or 'preserve'") };
     private static int Number(string key, string value, int min = 0, int max = int.MaxValue) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= min && n <= max
-            ? n : throw Invalid(key, value);
+            ? n : throw Invalid(key, value, $"an integer from {min} to {max}" + (key switch
+            {
+                "indent_size" => " or 'tab'",
+                "max_line_length" => " or 'off'",
+                _ => ""
+            }));
 }

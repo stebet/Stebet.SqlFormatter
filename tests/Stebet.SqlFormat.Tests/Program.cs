@@ -257,6 +257,241 @@ Test("EditorConfig precedence, glob sections, unset and root", () => InDirectory
     Equal((4, LetterCase.Upper, null as string), (actual.IndentSize, actual.Functions, actual.Newline));
 }));
 
+Test("CLI version and command help", () =>
+{
+    var version = RunCli("--version");
+    Equal(0, version.Status);
+    Equal("", version.Error);
+    Contains($"sqlformat {typeof(Cli).Assembly.GetName().Version!.ToString(3)}", version.Output);
+    foreach (var command in new[] { "format", "lint" })
+    {
+        var help = RunCli(command, "--help");
+        Equal(0, help.Status);
+        Equal("", help.Error);
+        Contains($"sqlformat {command} ", help.Output);
+        Contains("--no-recursive", help.Output);
+        Contains("--diff", help.Output);
+        Equal(help.Output, RunCli(command, "-h").Output);
+        Equal(2, RunCli(command).Status);
+    }
+    Contains("--version", RunCli("--help").Output);
+    Contains("--check", RunCli("--help").Output);
+});
+
+Test("Check aliases, summaries and fix suggestions preserve traversal and paths", () => InDirectory(dir =>
+{
+    File.WriteAllText(Path.Combine(dir, ".editorconfig"), "root=true\n");
+    var empty = RunCli("lint", dir);
+    Equal(0, empty.Status);
+    Equal("", empty.Output);
+    Contains("No SQL files found", empty.Error);
+    var file = Path.Combine(dir, "order details.sql");
+    File.WriteAllText(file, "select 1;");
+    File.WriteAllText(Path.Combine(dir, "clean.sql"), "SELECT 1;\n");
+    foreach (string[] command in new string[][] { ["lint"], ["--check"], ["format", "--check"] })
+    {
+        var check = RunCli([.. command, "--no-recursive", "--", file]);
+        Equal(1, check.Status);
+        Equal($"{file}(1,1): SQL001 formatting differs{Environment.NewLine}", check.Output);
+        Contains("Checked 1 file in ", check.Error);
+        Contains("1 needs formatting", check.Error);
+        Contains($"sqlformat format --no-recursive -- '{file}'", check.Error);
+        Equal("select 1;", File.ReadAllText(file));
+    }
+    var formatted = RunCli("format", dir, file);
+    Equal(0, formatted.Status);
+    Equal(file + Environment.NewLine, formatted.Output);
+    Contains("Checked 2 files in ", formatted.Error);
+    Contains("1 formatted", formatted.Error);
+    var clean = RunCli("--check", dir);
+    Equal(0, clean.Status);
+    Equal("", clean.Output);
+    Contains("0 need formatting", clean.Error);
+    Equal(false, clean.Error.Contains("sqlformat format"));
+    File.WriteAllText(file, "select 1;");
+    var mixed = RunCli("--check", file, Path.Combine(dir, "missing.sql"));
+    Equal(2, mixed.Status);
+    Contains("1 needs formatting, 1 error", mixed.Error);
+    Equal(false, mixed.Error.Contains("sqlformat format"));
+}));
+
+Test("Stdin and stdout only emit formatted SQL and never modify the source", () => InDirectory(dir =>
+{
+    File.WriteAllText(Path.Combine(dir, ".editorconfig"), "root=true\n[*.sql]\nend_of_line=lf\n[order details.sql]\nsql_keyword_case=lower\n");
+    string file = Path.Combine(dir, "order details.sql");
+    const string dirty = "SELECT  N'雪🌿';";
+    const string expected = "select N'雪🌿';\n";
+    Equal((0, expected, ""), Pipe("\uFEFF" + dirty, "format", "-", "--stdin-filename", file));
+    Equal(false, File.Exists(file));
+    File.WriteAllText(file, dirty, Encoding.Unicode);
+    var bytes = File.ReadAllBytes(file);
+    Equal((0, expected, ""), RunCli("format", "--stdout", file));
+    Equal((0, expected, ""), Pipe(expected, "format", $"--stdin-filename={file}", "-"));
+    Equal((0, "select 2;\n", ""), Pipe("Select  2;", "format", "-", "--stdin-filename", file));
+    Equal((0, "", ""), Pipe("", "format", "-"));
+    Equal(true, bytes.AsSpan().SequenceEqual(File.ReadAllBytes(file)));
+    File.WriteAllText(file, expected);
+    Equal((0, expected, ""), RunCli("format", file, "--stdout"));
+}));
+
+Test("Stdin diagnostics and diffs use the supplied path", () => InDirectory(dir =>
+{
+    File.WriteAllText(Path.Combine(dir, ".editorconfig"), "root=true\n");
+    string file = Path.Combine(dir, "query.sql");
+    var lint = Pipe("select 1;", "lint", "--stdin-filename", file, "-");
+    Equal(1, lint.Status);
+    Contains($"{file}(1,1): SQL001", lint.Output);
+    Equal(false, lint.Error.Contains("sqlformat format"));
+    Equal(0, Pipe("SELECT 1;\n", "--check", "--stdin-filename", file, "-").Status);
+    var diff = Pipe("select 1;\n", "format", "--diff", "--stdin-filename", file, "-");
+    Equal(1, diff.Status);
+    Contains("query.sql\n@@ -1 +1 @@\n-select 1;\n+SELECT 1;\n", diff.Output);
+    var bad = Pipe("select 'broken", "format", "-", "--stdin-filename", file);
+    Equal(2, bad.Status);
+    Equal("", bad.Output);
+    Contains($"{file}(1,", bad.Error);
+    Equal(2, Pipe("select\0", "format", "-").Status);
+    Equal(false, File.Exists(file));
+}));
+
+Test("Invalid pipe and config combinations fail before processing", () => InDirectory(dir =>
+{
+    string file = Path.Combine(dir, "test.sql");
+    File.WriteAllText(file, "select 1;");
+    foreach (string[] command in new string[][]
+    {
+        ["format", file, "-"], ["format", "-", "-"], ["format", "--stdout", dir],
+        ["format", "--stdout", file, file], ["format", "--stdout", "--diff", file],
+        ["lint", "--stdout", file], ["format", "--stdin-filename", file, file],
+        ["format", "-", "--stdin-filename"], ["format", "--stdin-filename=", "-"],
+        ["config", file, file], ["config", dir], ["config", "--diff", file]
+    })
+    {
+        var result = Pipe("select 2;", command);
+        Equal(2, result.Status);
+        Equal("", result.Output);
+    }
+    Equal("select 1;", File.ReadAllText(file));
+}));
+
+Test("Config shows effective values, sources, defaults, unset and derived options for unsaved files", () => InDirectory(dir =>
+{
+    var sub = Directory.CreateDirectory(Path.Combine(dir, "sub")).FullName;
+    string root = Path.Combine(dir, ".editorconfig"), local = Path.Combine(sub, ".editorconfig");
+    File.WriteAllText(root, "root=true\n[*.sql]\nsql_dialect=standard\nsql_keyword_case=lower\nsql_type_case=lower\nindent_size=4\n");
+    File.WriteAllText(local, "[*.sql]\nsql_type_case=unset\nmax_line_length=off\n[test.sql]\nsql_keyword_case=preserve\n");
+    var path = Path.Combine(sub, "test.sql");
+    var info = RunCli("config", path);
+    Equal(0, info.Status);
+    Equal("", info.Error);
+    Equal(false, File.Exists(path));
+    var lines = info.Output.Split('\n');
+    void CheckRow(string name, string value, string source)
+    {
+        var row = lines.Single(l => l.StartsWith(name + " ", StringComparison.Ordinal));
+        Equal(value, row.Split(' ', StringSplitOptions.RemoveEmptyEntries)[1]);
+        Contains(source, row);
+    }
+    CheckRow("sql_dialect", "standard", $"{root}(3)");
+    CheckRow("sql_keyword_case", "preserve", $"{local}(5)");
+    CheckRow("sql_type_case", "upper", $"unset at {local}(2)");
+    CheckRow("sql_tsql_batch_separator_case", "preserve", "from sql_keyword_case (inactive for standard SQL)");
+    CheckRow("indent_size", "4", $"{root}(6)");
+    CheckRow("tab_width", "4", "from indent_size");
+    CheckRow("end_of_line", "auto", "(default)");
+    CheckRow("max_line_length", "off", $"{local}(3)");
+    File.WriteAllText(local, "[*.sql]\nsql_dialect=invalid");
+    var invalid = RunCli("config", path);
+    Equal(2, invalid.Status);
+    Equal("", invalid.Output);
+    Contains($"{local}(2): Invalid sql_dialect", invalid.Error);
+}));
+
+Test("Diff previews the same changes as format without writing files", () => InDirectory(dir =>
+{
+    File.WriteAllText(Path.Combine(dir, ".editorconfig"), "root=true\n[*.sql]\nsql_keyword_case=lower\n");
+    string file = Path.Combine(dir, "order details.sql");
+    string clean = Path.Combine(dir, "clean.sql");
+    File.WriteAllText(file, "SELECT  1;", Encoding.Unicode);
+    File.WriteAllText(clean, "select 2;\n");
+    File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-2));
+    var stamp = File.GetLastWriteTimeUtc(file);
+    var bytes = File.ReadAllBytes(file);
+    var name = Path.GetRelativePath(Environment.CurrentDirectory, file).Replace(Path.DirectorySeparatorChar, '/');
+    string expected = $"--- a/{name}\n+++ b/{name}\n@@ -1 +1 @@\n-SELECT  1;\n\\ No newline at end of file\n+select 1;\n";
+    foreach (string[] command in new string[][] { ["format"], ["lint"], ["--check"], ["format", "--check"] })
+    {
+        var preview = RunCli([.. command, "--diff", "--no-recursive", "--", dir, file]);
+        Equal(1, preview.Status);
+        Equal(expected, preview.Output);
+        Contains("Checked 2 files", preview.Error);
+        Contains("sqlformat format --no-recursive -- ", preview.Error);
+        Equal(stamp, File.GetLastWriteTimeUtc(file));
+        Equal(true, bytes.AsSpan().SequenceEqual(File.ReadAllBytes(file)));
+    }
+    var bad = Path.Combine(dir, "bad.sql");
+    File.WriteAllText(bad, "select 'unclosed");
+    var mixed = RunCli("format", "--diff", dir);
+    Equal(2, mixed.Status);
+    Equal(expected, mixed.Output);
+    Contains("bad.sql(", mixed.Error);
+    Equal("select 'unclosed", File.ReadAllText(bad));
+    Equal(0, RunCli("format", file).Status);
+    Equal("select 1;\n", File.ReadAllText(file));
+    var unchanged = RunCli("format", file, "--diff");
+    Equal(0, unchanged.Status);
+    Equal("", unchanged.Output);
+}));
+
+Test("Unified diff splits distant edits and merges touching context", () =>
+{
+    string original = string.Concat(Enumerable.Range(1, 15).Select(i => $"{i}\n"));
+    var after = original.Replace("2\n3\n", "two\nextra\n3\n").Replace("11\n12\n", "12\n");
+    Equal("@@ -1,5 +1,6 @@\n 1\n-2\n+two\n+extra\n 3\n 4\n 5\n" +
+        "@@ -8,7 +9,6 @@\n 8\n 9\n 10\n-11\n 12\n 13\n 14\n", DiffBody(original, after));
+    Equal("@@ -1,8 +1,8 @@\n-a\n+A\n 1\n 2\n 3\n 4\n 5\n 6\n-b\n+B\n",
+        DiffBody("a\n1\n2\n3\n4\n5\n6\nb\n", "A\n1\n2\n3\n4\n5\n6\nB\n"));
+});
+
+Test("Unified diff handles empty sides, line endings and extensive rewrites", () =>
+{
+    Equal("@@ -0,0 +1 @@\n+one\n", DiffBody("", "one\n"));
+    Equal("@@ -1 +0,0 @@\n-one\n", DiffBody("one\n", ""));
+    Equal("@@ -1 +1 @@\n-one\r\n+one\n", DiffBody("one\r\n", "one\n"));
+    Equal("@@ -1 +1 @@\n-one\n+one\n\\ No newline at end of file\n", DiffBody("one\n", "one"));
+    string many = string.Concat(Enumerable.Repeat("old\n", 600));
+    Equal("@@ -1,600 +1,600 @@\n" + many.Replace("old", "-old") + many.Replace("old", "+new"),
+        DiffBody(many, many.Replace("old", "new")));
+});
+
+Test("Configuration diagnostics identify the winning section and accepted values", () => InDirectory(dir =>
+{
+    var sub = Directory.CreateDirectory(Path.Combine(dir, "sub")).FullName;
+    var file = Path.Combine(sub, "test.sql");
+    File.WriteAllText(file, "select 1;");
+    var config = Path.Combine(dir, ".editorconfig");
+    File.WriteAllText(config, "root=true\n[*.sql]\nsql_keyword_case=lower\n[sub/*.sql]\nsql_keyword_case=uppercase\n[other.sql]\nsql_keyword_case=typo");
+    var invalid = RunCli("--check", file);
+    Equal(2, invalid.Status);
+    Contains($"{config}(5): Invalid sql_keyword_case value 'uppercase'. Expected 'upper', 'lower' or 'preserve'.", invalid.Error);
+    Equal(false, invalid.Error.Contains("No SQL files found"));
+    var local = Path.Combine(sub, ".editorconfig");
+    foreach (var (key, expected) in new[]
+    {
+        ("sql_dialect", "'standard' or 'tsql'"), ("indent_size", "1 to 256 or 'tab'"),
+        ("max_line_length", "or 'off'"), ("end_of_line", "'lf', 'crlf' or 'cr'"),
+        ("insert_final_newline", "'true' or 'false'"), ("sql_case_collapse_length", "an integer from 0")
+    })
+    {
+        File.WriteAllText(local, $"[*.sql]\nsql_keyword_case=unset\n{key}=typo");
+        var result = RunCli("format", file);
+        Equal(2, result.Status);
+        Contains($"{local}(3): Invalid {key}", result.Error);
+        Contains(expected, result.Error);
+        Equal("select 1;", File.ReadAllText(file));
+    }
+}));
+
 Test("CLI lint, format, traversal, unchanged files and BOM", () => InDirectory(dir =>
 {
     File.WriteAllText(Path.Combine(dir, ".editorconfig"), "root=true\n[*.sql]\nsql_keyword_case=lower\n");
@@ -377,6 +612,26 @@ static void Equal<T>(T expected, T actual)
 static void Contains(string fragment, string text)
 {
     if (!text.Contains(fragment, StringComparison.Ordinal)) throw new Exception($"Missing <{fragment}> in\n{text}");
+}
+
+static string DiffBody(string before, string after)
+{
+    var output = new StringWriter();
+    UnifiedDiff.Write(output, "example.sql", before, after);
+    const string header = "--- a/example.sql\n+++ b/example.sql\n";
+    string diff = output.ToString();
+    Equal(true, diff.StartsWith(header, StringComparison.Ordinal));
+    return diff[header.Length..];
+}
+
+static (int Status, string Output, string Error) RunCli(params string[] args)
+    => Pipe("", args);
+
+static (int Status, string Output, string Error) Pipe(string input, params string[] args)
+{
+    var stdout = new StringWriter();
+    var stderr = new StringWriter();
+    return (Cli.Run(args, stdout, stderr, new StringReader(input)), stdout.ToString(), stderr.ToString());
 }
 
 static void InDirectory(Action<string> action)

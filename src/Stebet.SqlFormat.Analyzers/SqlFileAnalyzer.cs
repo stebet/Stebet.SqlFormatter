@@ -9,10 +9,11 @@ namespace Stebet.SqlFormat.Analyzers;
 public sealed class SqlFileAnalyzer : DiagnosticAnalyzer
 {
     internal const string FormattingId = "SQL001";
+    private const string Help = "https://github.com/stebet/Stebet.SqlFormatter/blob/main/docs/roslyn.md#";
     private static readonly DiagnosticDescriptor Formatting = new(FormattingId, "Format SQL file",
-        "SQL formatting differs", "Formatting", DiagnosticSeverity.Warning, isEnabledByDefault: true);
+        "SQL formatting differs", "Formatting", DiagnosticSeverity.Warning, isEnabledByDefault: true, helpLinkUri: Help + "sql001");
     private static readonly DiagnosticDescriptor Invalid = new("SQL002", "Invalid SQL input or formatter settings",
-        "{0}", "Formatting", DiagnosticSeverity.Error, isEnabledByDefault: true);
+        "{0}", "Formatting", DiagnosticSeverity.Error, isEnabledByDefault: true, helpLinkUri: Help + "sql002");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Formatting, Invalid];
 
