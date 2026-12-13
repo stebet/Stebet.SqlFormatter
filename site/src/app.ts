@@ -141,11 +141,52 @@ function showComparisons(panels: Panel[]) {
   show(Math.max(0, Math.min(focus - 3, length - size)));
 }
 
+const track = $('#track');
+
+// A stationary pointer can still hover a different step while the keyboard moves focus.
+track.addEventListener('focusin', () => track.classList.add('keyboard'));
+track.addEventListener('focusout', () => track.classList.remove('keyboard'));
+track.onpointermove = () => track.classList.remove('keyboard');
+
+function renderProgress(list: Step[], index: number) {
+  $('#count').innerHTML = `<b>Step ${index + 1}</b> of ${list.length}`;
+  track.style.setProperty('--mobile-columns', String(Math.ceil(list.length / 2)));
+  track.replaceChildren(...list.map((step, i) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.ariaLabel = `Step ${i + 1} · ${step.title}`;
+    button.ariaCurrent = i === index ? 'step' : 'false';
+    button.tabIndex = i === index ? 0 : -1;
+    button.classList.toggle('filled', i <= index);
+    button.onclick = () => go(step);
+    return button;
+  }));
+}
+
+// Keep one tab stop for the whole bar. Moving focus previews a name without changing steps.
+track.onkeydown = event => {
+  const button = event.target;
+  if (!(button instanceof HTMLButtonElement)) return;
+  let target: Element | null;
+  switch (event.key) {
+    case 'ArrowLeft': target = button.previousElementSibling; break;
+    case 'ArrowRight': target = button.nextElementSibling; break;
+    case 'Home': target = track.firstElementChild; break;
+    case 'End': target = track.lastElementChild; break;
+    default: return;
+  }
+  event.preventDefault();
+  if (target instanceof HTMLButtonElement) {
+    button.tabIndex = -1;
+    target.tabIndex = 0;
+    target.focus();
+  }
+};
+
 function render() {
   const list = activeSteps(settings);
   const index = list.indexOf(current);
-  $('#count').innerHTML = `<b>Step ${index + 1}</b> of ${list.length}`;
-  $('#track').innerHTML = list.map((_, i) => i <= index ? '<i class="filled"></i>' : '<i></i>').join('');
+  renderProgress(list, index);
   $('h1').textContent = current.title;
   $('#key').textContent = current.key;
   $('#intro').textContent = current.description;

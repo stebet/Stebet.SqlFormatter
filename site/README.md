@@ -1,6 +1,8 @@
 # EditorConfig builder
 
-Choose an option with a click or a number key, then press Enter for the next setting. Use **All settings** to jump to a rule or reset your choices. **View config** lets you copy the SQL section or download a ZIP containing `.editorconfig`. The ZIP preserves the leading dot in browsers that rename downloads.
+Choose an option with a click or a number key, then press Enter for the next setting. Hover over a progress bar segment to see the step name and click it to jump there. With a keyboard, Tab into the bar, use the left and right arrows to browse, and press Enter to jump.
+
+Use **All settings** to see every rule or reset your choices. **View config** lets you copy the SQL section or download a ZIP containing `.editorconfig`. The ZIP preserves the leading dot in browsers that rename downloads.
 
 Each comparison uses your current settings and varies only the option on that card. Some choices can look identical together, such as tab widths when you indent with spaces. **View full script** applies the entire configuration. **Use my SQL** accepts pasted text, UTF-8 files and UTF-16 files with a byte order mark. Its comparisons start near the first difference. Switch to **Use example** when your script lacks the relevant construct. You can reopen your script with **Use my SQL** until you reload the page.
 
