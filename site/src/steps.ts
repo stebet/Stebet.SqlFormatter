@@ -7,7 +7,6 @@ export interface Step {
   choices: Record<string, string>;
   initial: string;
   number?: { min: number; max: number; unit: string };
-  context?: Settings;
   standard?: string;
 }
 
@@ -52,8 +51,9 @@ join Catalog c on m.CatalogID = c.ID
 where p.Color = 'Blue'
 order by p.Name;`;
 
-const nested = `select Name from Product
-where ID in (select ID from Stock where Quantity > 0);`;
+const nested = `select Name from Production.Product
+where ProductID in (select ProductID from Production.ProductInventory
+where LocationID = 6 and Quantity > 0 and Shelf = 'A');`;
 
 const batch = `select 1;
 go
@@ -64,13 +64,19 @@ const variables = `declare @ProductID int = 707;
 declare @LocationID int = 6;
 select sum(Quantity) from Production.ProductInventory
 where ProductID = @ProductID and LocationID = @LocationID;`;
+const variableGroups = `declare @id int;
+declare @qty int;
+set @id = 707;
+set @qty = 6;
+select * from Stock where ProductID = @id;
+update Stock set Quantity = @qty where ProductID = @id;`;
 
 const casing = { upper: 'Uppercase', lower: 'Lowercase', preserve: 'Preserve' };
 const spacing = { true: 'Blank line', false: 'No blank line' };
 const width = { min: 1, max: 256, unit: 'columns' };
 
 function step(key: string, title: string, description: string, sql: string, choices: Step['choices'],
-  extra: Partial<Pick<Step, 'initial' | 'number' | 'context' | 'standard'>> = {}): Step {
+  extra: Partial<Pick<Step, 'initial' | 'number' | 'standard'>> = {}): Step {
   return { key, title, description, sql, choices, initial: Object.keys(choices)[0], ...extra };
 }
 
@@ -83,23 +89,21 @@ function threshold(key: string, title: string, subject: string, sql: string, len
 export const steps = [
   step('sql_keyword_case', 'Keyword case', 'How should SQL keywords like SELECT, FROM and WHERE appear?', products, casing),
   step('sql_function_case', 'Function case', 'Choose how built-in functions like SUM, MIN and MAX appear.', functions, casing),
-  step('sql_type_case', 'Data type case', 'Choose how data types appear in column definitions.', stock, casing, {
-    context: { sql_ddl_collapse_length: '0' }
-  }),
+  step('sql_type_case', 'Data type case', 'Choose how data types appear in column definitions.', stock, casing),
   step('sql_dialect', 'SQL dialect', 'Which syntax do your files use? Standard SQL skips the five SQL Server settings.',
     'select top 5 [Name], [ListPrice] from [Production].[Product] order by [ListPrice] desc;',
     { tsql: 'T-SQL · SQL Server', standard: 'Standard SQL' },
     { standard: 'select "Name", "ListPrice" from "Production"."Product" order by "ListPrice" desc fetch first 5 rows only;' }),
-  step('sql_clause_alignment', 'Clause alignment', 'Align the first or last letters of clauses across a query.', products,
+  step('sql_clause_alignment', 'Clause alignment', 'Align the first keyword of each clause, including GROUP and ORDER.', products,
     { right: 'Right aligned', left: 'Left aligned' }),
   step('indent_style', 'Indentation style', 'Choose the characters used to indent a line. Dots mark spaces and arrows mark tabs.',
     joins, { space: 'Spaces', tab: 'Tabs' }),
   step('indent_size', 'Indent size', 'How far should each level move? One tab stop uses the tab width, which defaults to two columns.',
     nested, { 2: '2 columns', 4: '4 columns', tab: 'One tab stop' },
-    { number: width, context: { sql_subquery_collapse_length: '0' } }),
-  step('tab_width', 'Tab width', 'Choose how wide a tab appears. The built-in example uses tabs even if you indent with spaces.',
+    { number: width }),
+  step('tab_width', 'Tab width', 'Choose how wide a tab appears. This affects indentation when you use tabs or set the indent size to one tab stop.',
     nested, { '': 'Match indent size', 4: '4 columns', 8: '8 columns' },
-    { initial: '', number: width, context: { sql_subquery_collapse_length: '0' } }),
+    { initial: '', number: width }),
   step('sql_join_indentation', 'Join indentation', 'Nest each join under the table it references or keep all joins at the same level.', joins,
     { scoped: 'Nested', flat: 'Flat' }),
   step('sql_join_condition_order', 'Join conditions', 'Put the new table’s column first in comparisons or keep the original order.', joins,
@@ -110,6 +114,8 @@ export const steps = [
     { initial: '120', number: { ...width, max: 2147483647 } }),
   threshold('sql_dml_collapse_length', 'Statement layout', 'short statements',
     "select Name from Production.Product where Color = 'Red';", 75),
+  step('sql_blank_line_between_statements', 'Statement spacing', 'Add a blank line between statements? Consecutive declarations stay together, as do consecutive variable assignments.',
+    variableGroups, spacing, { standard: 'select * from Stock;\nupdate Stock set Quantity = 6 where ProductID = 707;' }),
   threshold('sql_subquery_collapse_length', 'Subquery layout', 'nested queries',
     'select Name from Product where ProductID in (select ProductID from Stock where Quantity > 0);'),
   threshold('sql_parentheses_collapse_length', 'Parentheses', 'parenthesized expressions',
@@ -120,9 +126,9 @@ export const steps = [
   threshold('sql_tsql_control_flow_collapse_length', 'Control flow', 'IF, WHILE and BEGIN blocks',
     'if @ret is null begin set @ret = 0; end;'),
   step('sql_tsql_declare_assignment_new_line', 'Variable assignments', 'Where should the assigned value start in a DECLARE statement?',
-    variables, { true: 'On a new line', false: 'On the same line' }),
-  step('sql_tsql_blank_line_after_variable_group', 'Variable spacing', 'Add a blank line after a group of variable declarations and assignments?',
-    variables, spacing),
+    variables, { false: 'On the same line', true: 'On a new line' }),
+  step('sql_tsql_blank_line_after_variable_group', 'Variable spacing', 'Add a blank line between the last variable group and the SQL that follows?',
+    variableGroups, spacing),
   step('sql_tsql_batch_separator_case', 'Batch separator case', 'Choose the spelling of GO between SQL Server batches.',
     batch, { '': 'Match keywords', ...casing }),
   step('sql_tsql_blank_line_after_go', 'Batch spacing', 'Add an empty line between GO and the next batch?', batch, spacing),
@@ -146,18 +152,7 @@ export function options(settings: Settings): Settings {
 }
 
 export function comparison(step: Step, settings: Settings, value: string, customSql?: string) {
-  const { key, context } = step;
-  const { sql_dialect, sql_keyword_case, sql_function_case, sql_type_case } = settings;
-  // Isolate layout rules in the short examples. Custom scripts use the complete profile.
-  const values: Settings = customSql ? options(settings) :
-    { sql_dialect, sql_keyword_case, sql_function_case, sql_type_case, ...context };
-  if (!customSql && key === 'indent_size' && settings.tab_width) values.tab_width = settings.tab_width;
-  if (!customSql && key === 'tab_width') {
-    values.indent_style = 'tab';
-    values.indent_size = value ? 'tab' : settings.indent_size;
-  }
-  if (value) values[key] = value;
-  else delete values[key];
+  const values = options({ ...settings, [step.key]: value });
   return { sql: customSql ?? example(step, values.sql_dialect), values };
 }
 

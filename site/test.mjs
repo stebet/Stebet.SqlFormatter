@@ -16,12 +16,31 @@ const source = readFileSync('dist/AdventureWorks.sql.txt', 'utf8').replaceAll('\
 for (const step of steps) {
   assert.ok(Object.hasOwn(step.choices, step.initial), step.key);
   const outputs = new Set();
+  const settings = step.key === 'tab_width' ? { ...defaults, indent_style: 'tab', indent_size: 'tab' } : defaults;
   for (const value of Object.keys(step.choices)) {
-    const { sql, values } = comparison(step, defaults, value);
+    const { sql, values } = comparison(step, settings, value);
     outputs.add(format(sql, values));
   }
   assert.ok(outputs.size > 1, 'No visible comparison for ' + step.key);
 }
+
+const chosen = { ...defaults, sql_keyword_case: 'lower', sql_clause_alignment: 'left', indent_size: '4',
+  sql_dml_collapse_length: '0', sql_blank_line_between_statements: 'false', sql_tsql_declare_assignment_new_line: 'true' };
+for (const step of steps) {
+  for (const value of Object.keys(step.choices)) {
+    const { values } = comparison(step, chosen, value);
+    assert.deepEqual(values, options({ ...chosen, [step.key]: value }), step.key);
+  }
+}
+const caseStep = steps.find(s => s.key === 'sql_case_collapse_length');
+const expanded = comparison(caseStep, chosen, '0');
+assert.equal(format(expanded.sql, expanded.values),
+  "select case Status\n           when 5 then 'Sent'\n           else 'Open'\n       end\nfrom Orders;\n");
+const spacingStep = steps.find(s => s.key === 'sql_blank_line_between_statements');
+const grouped = comparison(spacingStep, defaults, 'true');
+assert.equal(format(grouped.sql, grouped.values),
+  'DECLARE @id INT;\nDECLARE @qty INT;\n\nSET @id = 707;\nSET @qty = 6;\n\n' +
+  'SELECT * FROM Stock WHERE ProductID = @id;\n\nUPDATE Stock SET Quantity = @qty WHERE ProductID = @id;\n');
 
 const sql = "/* untrusted\n<img src=x> */ select '<script>' as Message;";
 const custom = comparison(steps[0], defaults, 'lower', sql);

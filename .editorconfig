@@ -10,6 +10,7 @@ sql_keyword_case = upper
 sql_function_case = upper
 sql_type_case = upper
 sql_clause_alignment = right
+sql_blank_line_between_statements = true
 sql_join_indentation = scoped
 sql_join_condition_order = joined_first
 sql_dml_collapse_length = 75
@@ -19,6 +20,7 @@ sql_ddl_collapse_length = 200
 sql_tsql_control_flow_collapse_length = 100
 sql_tsql_blank_line_after_go = true
 sql_tsql_blank_line_after_variable_group = true
+sql_tsql_declare_assignment_new_line = false
 sql_case_collapse_length = 100
 
 [tests/Stebet.SqlFormat.Tests/Fixtures/standard/*.sql]

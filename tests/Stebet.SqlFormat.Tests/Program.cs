@@ -94,12 +94,36 @@ Test("Join parents, scope boundaries and comparison direction", () =>
     }
 });
 
+Test("T-SQL DECLARE assignments stay inline unless explicitly split", () =>
+{
+    const string sql = "declare @x int=1;";
+    Equal("DECLARE @x INT = 1;\n", SqlFormatter.Format(sql, style));
+    var split = Style.FromOptions(new Dictionary<string, string> { ["sql_tsql_declare_assignment_new_line"] = "true" });
+    Equal("DECLARE @x INT\n  = 1;\n", SqlFormatter.Format(sql, split));
+});
+
+Test("Statement spacing separates declaration and assignment groups", () =>
+{
+    const string input = "declare @a int; declare @b int; set @a=1; set @b=2; select * from A; update B set x=@a;";
+    const string expected = "DECLARE @a INT;\nDECLARE @b INT;\n\nSET @a = 1;\nSET @b = 2;\n\nSELECT *\n  FROM A;\n\nUPDATE B\n   SET x = @a;\n";
+    var expanded = style with { DmlLength = 0 };
+    Equal(expected, SqlFormatter.Format(input, expanded));
+    Equal(-1, SqlFormatter.FirstDifference(expected, expanded));
+    Equal(expected.Replace(";", ""), SqlFormatter.Format(input.Replace("; ", "\n").TrimEnd(';'), expanded));
+    Equal("BEGIN\n  SELECT 1;\n\n  SELECT 2;\nEND;\n", SqlFormatter.Format("begin select 1; select 2; end;", style));
+    Equal("SELECT 1;\n\n-- second\nSELECT 2;\n", SqlFormatter.Format("select 1;\n-- second\nselect 2;", style));
+    var off = Style.FromOptions(new Dictionary<string, string> { ["sql_blank_line_between_statements"] = "false" });
+    Equal("SELECT 1;\nSELECT 2;\n", SqlFormatter.Format("select 1; select 2;", off));
+    Equal("DECLARE @a INT;\nSET @a = 1;\n\nSELECT @a;\n", SqlFormatter.Format("declare @a int; set @a=1; select @a;", off));
+    Equal("SELECT 1;\nSELECT 2;\n", SqlFormatter.Format("select 1; select 2;", off with { Dialect = SqlDialect.Standard }));
+});
+
 Test("T-SQL variable groups and batch spacing", () => InDirectory(dir =>
 {
     var path = Path.Combine(dir, "group.sql");
     var config = Path.Combine(dir, ".editorconfig");
     const string input = "set nocount on; declare @x int; set @x=1 -- assigned\nset @x=2; print @x;\ngo 2 -- replay\n\n\nselect 'GO';\ngo";
-    const string expected = "SET NOCOUNT ON;\nDECLARE @x INT;\nSET @x = 1 -- assigned\nSET @x = 2;\n\nPRINT @x;\nGO 2 -- replay\n\nSELECT 'GO';\nGO";
+    const string expected = "SET NOCOUNT ON;\n\nDECLARE @x INT;\n\nSET @x = 1 -- assigned\nSET @x = 2;\n\nPRINT @x;\nGO 2 -- replay\n\nSELECT 'GO';\nGO";
     foreach (string newline in new[] { "\n", "\r\n" })
     {
         var options = style with { Newline = newline, FinalNewline = false };
@@ -110,8 +134,8 @@ Test("T-SQL variable groups and batch spacing", () => InDirectory(dir =>
     File.WriteAllText(config, "root=true\n[*.sql]\nsql_tsql_blank_line_after_go=false\nsql_tsql_blank_line_after_variable_group=false");
     var off = new Configuration().Resolve(path);
     Equal("DECLARE @n INT;\nPRINT @n;\nGO\nSELECT 1;\n", SqlFormatter.Format("declare @n int; print @n;\ngo\nselect 1;", off));
-    Equal("BEGIN\n  DECLARE @n INT\n  SET @n = 1\n\n  PRINT @n\nEND\n", SqlFormatter.Format("begin declare @n int set @n=1 print @n end", style));
-    Equal("UPDATE t SET n = 1;\nSELECT n FROM t;\n", SqlFormatter.Format("update t set n=1; select n from t;", style));
+    Equal("BEGIN\n  DECLARE @n INT\n\n  SET @n = 1\n\n  PRINT @n\nEND\n", SqlFormatter.Format("begin declare @n int set @n=1 print @n end", style));
+    Equal("UPDATE t SET n = 1;\n\nSELECT n FROM t;\n", SqlFormatter.Format("update t set n=1; select n from t;", style));
     Equal("SET @x = 1\n\nSELECT @x\n", SqlFormatter.Format("set @x=1 select @x", style));
 }));
 
@@ -132,6 +156,19 @@ Test("Casing and protected identifiers", () =>
         SqlFormatter.Format("select count,d.date,dbo.count(1),N'select',\"from\" from dbo.Source;", style));
     Equal("sElEcT cOuNt(*) fRoM t;\n", SqlFormatter.Format("sElEcT cOuNt(*) fRoM t;", style with
         { Functions = LetterCase.Preserve, Keywords = LetterCase.Preserve }));
+});
+
+Test("ORDER BY and GROUP BY align on the first keyword", () =>
+{
+    const string sql = "select top 5 [Name], [ListPrice] from [Production].[Product] order by [ListPrice] desc;";
+    Equal("SELECT TOP 5 [Name], [ListPrice]\n  FROM [Production].[Product]\n ORDER BY [ListPrice] DESC;\n",
+        SqlFormatter.Format(sql, style));
+    var narrow = style with { DmlLength = 0, LineLength = 18 };
+    const string grouped = "select a from t group by Alpha,Beta order by Alpha,Beta;";
+    Equal("SELECT a\n  FROM t\n GROUP BY Alpha,\n          Beta\n ORDER BY Alpha,\n          Beta;\n",
+        SqlFormatter.Format(grouped, narrow));
+    Equal("SELECT a\nFROM t\nGROUP BY Alpha, Beta\nORDER BY Alpha, Beta;\n",
+        SqlFormatter.Format(grouped, style with { DmlLength = 0, RightAlign = false }));
 });
 
 Test("Nested queries, function arguments and IN lists", () =>
@@ -164,12 +201,24 @@ Test("Pooled buffers, nested CASE and excessive nesting", () =>
     throw new Exception("Expected the nesting limit to be enforced.");
 });
 
+Test("Expanded CASE aligns to its opening keyword and expands the surrounding query", () =>
+{
+    const string input = "select case Status when 5 then 'Sent' else 'Open' end from Orders;";
+    const string expected = "SELECT CASE Status\n         WHEN 5 THEN 'Sent'\n         ELSE 'Open'\n       END\n  FROM Orders;\n";
+    var expanded = style with { CaseLength = 0 };
+    Equal(expected, SqlFormatter.Format(input, expanded));
+    Equal(-1, SqlFormatter.FirstDifference(expected, expanded));
+    Equal("SELECT CASE Status WHEN 5 THEN 'Sent' ELSE 'Open' END FROM Orders;\n", SqlFormatter.Format(input, style));
+    Equal("SELECT id, CASE x\n               WHEN 1 THEN 2\n           END AS n\n  FROM t;\n",
+        SqlFormatter.Format("select id, case x when 1 then 2 end as n from t;", expanded with { IndentSize = 4 }));
+});
+
 Test("CASE, control blocks, semicolon-free statements", () =>
 {
     var expanded = style with { CaseLength = 0, ControlFlowLength = 0, DmlLength = 0, RightAlign = false };
     var sql = SqlFormatter.Format("if 1=1 begin select case x when 1 then 'a' else 'b' end from t; print 'done'; end;\nselect 2\nselect 3", expanded);
-    Contains("\nBEGIN\n  SELECT CASE x\n    WHEN 1 THEN 'a'\n    ELSE 'b'\n  END\n  FROM t;\n  PRINT 'done';\nEND;", sql);
-    Contains("SELECT 2\nSELECT 3\n", sql);
+    Contains("\nBEGIN\n  SELECT CASE x\n           WHEN 1 THEN 'a'\n           ELSE 'b'\n         END\n  FROM t;\n\n  PRINT 'done';\nEND;", sql);
+    Contains("SELECT 2\n\nSELECT 3\n", sql);
     Equal(-1, SqlFormatter.FirstDifference(sql, expanded));
 });
 
@@ -395,6 +444,8 @@ Test("Config shows effective values, sources, defaults, unset and derived option
     CheckRow("sql_dialect", "standard", $"{root}(3)");
     CheckRow("sql_keyword_case", "preserve", $"{local}(5)");
     CheckRow("sql_type_case", "upper", $"unset at {local}(2)");
+    CheckRow("sql_blank_line_between_statements", "true", "(default)");
+    CheckRow("sql_tsql_declare_assignment_new_line", "false", "(default) (inactive for standard SQL)");
     CheckRow("sql_tsql_batch_separator_case", "preserve", "from sql_keyword_case (inactive for standard SQL)");
     CheckRow("indent_size", "4", $"{root}(6)");
     CheckRow("tab_width", "4", "from indent_size");

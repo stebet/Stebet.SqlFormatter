@@ -14,9 +14,10 @@ internal sealed record Style
 {
     public SqlDialect Dialect { get; init; } = SqlDialect.TSql;
     public LetterCase? BatchCase { get; init; }
+    public bool BlankLineBetweenStatements { get; init; } = true;
     public bool BlankLineAfterGo { get; init; } = true;
     public bool BlankLineAfterVariableGroup { get; init; } = true;
-    public bool DeclareAssignmentNewLine { get; init; } = true;
+    public bool DeclareAssignmentNewLine { get; init; }
     public int IndentSize { get; init; } = 2;
     public int TabWidth { get; init; } = 2;
     public bool UseTabs { get; init; }
@@ -60,6 +61,7 @@ internal sealed record Style
                 "sql_function_case" => style with { Functions = Casing(key, value) },
                 "sql_type_case" => style with { Types = Casing(key, value) },
                 "sql_clause_alignment" => style with { RightAlign = Choice(key, value, "right", "left") },
+                "sql_blank_line_between_statements" => style with { BlankLineBetweenStatements = Choice(key, value, "true", "false") },
                 "sql_join_indentation" => style with { ScopedJoins = Choice(key, value, "scoped", "flat") },
                 "sql_join_condition_order" => style with { JoinedColumnFirst = Choice(key, value, "joined_first", "preserve") },
                 "sql_dml_collapse_length" => style with { DmlLength = Number(key, value) },

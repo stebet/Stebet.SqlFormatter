@@ -1,8 +1,10 @@
-  SELECT "Display Name" || '!'
-    FROM People
-   WHERE Active = TRUE
-ORDER BY "Display Name"
-   FETCH FIRST 2 ROWS ONLY;
+SELECT "Display Name" || '!'
+  FROM People
+ WHERE Active = TRUE
+ ORDER BY "Display Name"
+ FETCH FIRST 2 ROWS ONLY;
+
 SELECT EXTRACT(YEAR FROM DATE '2026-01-01'), CURRENT_TIMESTAMP
   FROM Events;
+
 CREATE TABLE Flags (id INTEGER, active BOOLEAN);

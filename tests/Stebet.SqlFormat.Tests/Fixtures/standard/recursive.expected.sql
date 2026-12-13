@@ -5,8 +5,9 @@ WITH RECURSIVE
   )
 SELECT n
   FROM seq;
-  SELECT "Code"
-    FROM Sales
-      NATURAL LEFT JOIN Offices
-ORDER BY "Code"
-  OFFSET ? ROWS;
+
+SELECT "Code"
+  FROM Sales
+    NATURAL LEFT JOIN Offices
+ ORDER BY "Code"
+OFFSET ? ROWS;

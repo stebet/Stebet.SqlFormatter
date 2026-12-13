@@ -2,7 +2,7 @@
 
 Choose an option with a click or a number key, then press Enter for the next setting. Use **All settings** to jump to a rule or reset your choices. **View config** lets you copy the SQL section or download a ZIP containing `.editorconfig`. The ZIP preserves the leading dot in browsers that rename downloads.
 
-The built-in comparisons isolate individual layout rules. **View full script** applies the entire configuration. **Use my SQL** accepts pasted text, UTF-8 files and UTF-16 files with a byte order mark. Its comparisons use your current choices and start near the first difference. Switch to **Use example** when your script lacks the relevant construct. You can reopen your script with **Use my SQL** until you reload the page.
+Each comparison uses your current settings and varies only the option on that card. Some choices can look identical together, such as tab widths when you indent with spaces. **View full script** applies the entire configuration. **Use my SQL** accepts pasted text, UTF-8 files and UTF-16 files with a byte order mark. Its comparisons start near the first difference. Switch to **Use example** when your script lacks the relevant construct. You can reopen your script with **Use my SQL** until you reload the page.
 
 The site saves only settings and the current step to local storage. Scripts stay in memory in the tab. The browser runs the shared .NET formatter, option parser and lexer through WebAssembly. It never executes SQL or connects to a database.
 

@@ -118,8 +118,10 @@ function showComparisons(panels: Panel[]) {
   const size = personal ? 12 : length;
   let first = 0;
   while (first < length && panels.every(p => p.lines[first] === panels[0].lines[first])) first++;
-  $('#feedback').textContent = personal && first === length && panels.length > 1
-    ? 'These options look the same for this script. Use the example to compare them.' : '';
+  $('#feedback').textContent = first === length && panels.length > 1
+    ? personal ? 'These options look the same for this script. Use the example to compare them.'
+      : 'These options produce the same result for this example with your current settings.'
+    : '';
 
   // Keep all cards on the same range, starting just before the first change.
   $('#pager').hidden = length <= size;

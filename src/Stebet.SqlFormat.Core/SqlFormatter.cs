@@ -117,31 +117,40 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
 
     private void Statements(scoped Span<Token> tokens, int start, int limitIndex, int indent, int depth)
     {
-        bool afterBatch = false, afterVariables = false;
+        bool tsql = style.Dialect == SqlDialect.TSql;
+        bool afterBatch = false, afterStatement = false;
+        Word previousGroup = Word.None;
         while (start < limitIndex)
         {
             if (stopAtDifference && output.Difference >= 0) return;
-            if (style.Dialect == SqlDialect.TSql)
-            {
-                bool variable = style.BlankLineAfterVariableGroup && IsVariableStatement(tokens, start, limitIndex);
-                if (afterBatch || afterVariables && !variable || tokens[start].Word == Word.While && output.HasText)
-                    output.Line(0);
-                afterVariables = variable;
-                afterBatch = style.BlankLineAfterGo && tokens[start].Kind == Kind.Batch;
-            }
             var (end, body) = StatementRange(tokens, start, limitIndex);
+            var first = tokens[start];
+            Word group = tsql && IsVariableStatement(tokens, start, end) ? first.Word : Word.None;
+            bool separator = first.Kind is Kind.Batch or Kind.Directive;
+            bool continuation = first.Word == Word.Else || tsql && first.Word == Word.Begin && start + 1 < end
+                && Text(tokens[start + 1]).Equals("catch", StringComparison.OrdinalIgnoreCase);
+            bool blankLine = previousGroup != Word.None && group == Word.None
+                ? style.BlankLineAfterVariableGroup
+                : style.BlankLineBetweenStatements && !separator && (group == Word.None || group != previousGroup);
+            if (afterBatch || afterStatement && !continuation && blankLine)
+                output.Line(0);
+            afterBatch = first.Kind == Kind.Batch && style.BlankLineAfterGo;
+            previousGroup = group;
+            // Keep standalone comments with the statement they introduce.
+            afterStatement = !separator && !(end == start + 1 && first.Kind is Kind.LineComment or Kind.BlockComment);
             if (depth == 0 && analyzeJoins) JoinLayout.Analyze(sql, tokens, start, end, style);
             var range = tokens[start..end];
             var head = Head(range);
             int limit = head is Word.Create or Word.Alter or Word.Drop ? style.DdlLength
                 : head is Word.Begin or Word.If or Word.While or Word.Declare ? style.ControlFlowLength : style.DmlLength;
-            bool expanded = Width(range) >= limit || Width(range) > style.LineLength || head == Word.With;
+            bool expanded = Width(range) >= limit || Width(range) > style.LineLength || head == Word.With
+                || HasExpandedCase(tokens, start, end);
             if (body > start && (tokens[body].Word != Word.Begin || head == Word.While))
             {
                 Region(tokens, start, body, indent, depth, Layout.Statement, expanded, true);
                 int bodyIndent = tokens[body].Word == Word.Begin ? indent : indent + style.IndentSize;
                 Region(tokens, body, end, bodyIndent, depth, Layout.Statement,
-                    Width(tokens[body..end]) >= Math.Min(style.DmlLength, style.LineLength), true);
+                    Width(tokens[body..end]) >= Math.Min(style.DmlLength, style.LineLength) || HasExpandedCase(tokens, body, end), true);
             }
             else Region(tokens, start, end, indent, depth, Layout.Statement, expanded, true);
             start = end;
@@ -164,7 +173,7 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
             && (start + 1 == limit || tokens[start + 1].LineBefore)) return (start + 1, -1);
 
         bool tsql = style.Dialect == SqlDialect.TSql;
-        bool variable = tsql && style.BlankLineAfterVariableGroup && IsVariableStatement(tokens, start, limit);
+        bool variable = tsql && IsVariableStatement(tokens, start, limit);
         bool control = first.Word is Word.If or Word.While or Word.Else;
         int body = -1, end = start;
         while (end < limit && tokens[end].Kind is not (Kind.Batch or Kind.Directive))
@@ -252,7 +261,7 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
         return t.Word switch
         {
             Word.Using when style.Dialect == SqlDialect.Standard && tokens[start].Word != Word.Merge => 0,
-            Word.Group or Word.Order when i + 1 < end && tokens[i + 1].Word == Word.By => t.Length + 3,
+            Word.Group or Word.Order when i + 1 < end && tokens[i + 1].Word == Word.By => t.Length,
             Word.Select or Word.From or Word.Where or Word.Having or Word.Union or Word.Except or Word.Intersect
                 or Word.Insert or Word.Update or Word.Delete or Word.Values or Word.Set or Word.Output
                 or Word.Offset or Word.Fetch or Word.Option or Word.Using or Word.Merge or Word.Window => t.Length,
@@ -262,6 +271,15 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
 
     private static int SkipGroup(ReadOnlySpan<Token> tokens, int i, int end) =>
         (tokens[i].Kind == Kind.Open || tokens[i].Word is Word.Case or Word.Begin) && tokens[i].Pair > i && tokens[i].Pair < end ? tokens[i].Pair : i;
+
+    private bool HasExpandedCase(scoped ReadOnlySpan<Token> tokens, int start, int end)
+    {
+        if (Width(tokens[start..end]) < style.CaseLength) return false;
+        for (int i = start; i < end; i++)
+            if (tokens[i].Word == Word.Case && tokens[i].Pair > i && tokens[i].Pair < end
+                && Width(tokens[i..(tokens[i].Pair + 1)]) >= style.CaseLength) return true;
+        return false;
+    }
 
     private static bool JoinStart(ReadOnlySpan<Token> tokens, int i, int start, int end)
     {
@@ -327,12 +345,14 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
                     inlineComments |= tokens[clauseEnd].Kind == Kind.LineComment && !tokens[clauseEnd].LineBefore;
                     clauseEnd = SkipGroup(tokens, clauseEnd, end) + 1;
                 }
-                continuation = indent + (rail > 0 ? rail + 1 : style.IndentSize);
+                // BY follows the alignment column, but wrapped items start after it.
+                int suffix = clause > 0 && t.Word is Word.Group or Word.Order ? " BY".Length : 0;
+                continuation = indent + (rail > 0 ? rail + suffix + 1 : style.IndentSize);
                 longClause = (long)indent + Math.Max(0, rail - clause) + Width(tokens[i..clauseEnd]) > style.LineLength;
                 commentColumn = 0;
                 if (inlineComments && statement && t.Word is Word.Select or Word.Group or Word.Order or Word.Set)
                 {
-                    continuation = indent + Math.Max(rail, clause) + 1;
+                    continuation = indent + Math.Max(rail, clause) + suffix + 1;
                     commentColumn = TrailingCommentColumn(tokens, i, clauseEnd, continuation, indent + Math.Max(0, rail - clause), expanded && longClause);
                 }
             }
@@ -389,10 +409,12 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
             if (t.Word == Word.Case && t.Pair > i && t.Pair < end)
             {
                 int close = t.Pair;
+                int caseColumn = output.Column;
                 Emit(tokens, i);
                 bool multiline = Width(tokens[i..(close + 1)]) >= style.CaseLength;
                 output.Write(" ");
-                Region(tokens, i + 1, close + 1, indent, depth + 1, multiline ? Layout.Case : Layout.Expression, false, false);
+                Region(tokens, i + 1, close + 1, multiline ? caseColumn : indent, depth + 1,
+                    multiline ? Layout.Case : Layout.Expression, false, false);
                 i = close;
                 continue;
             }
@@ -436,7 +458,8 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
         Emit(tokens, open);
         int body = open + 1;
         if (body < close && IsTryCatch(tokens[body])) { output.Write(" "); Emit(tokens, body++); }
-        bool expanded = Width(tokens[open..(close + 1)]) >= style.ControlFlowLength ||
+        bool expanded = Width(tokens[open..(close + 1)]) >= style.ControlFlowLength || HasExpandedCase(tokens, body, close) ||
+            style.BlankLineBetweenStatements && body < close && StatementRange(tokens, body, close).End < close ||
             style.Dialect == SqlDialect.TSql && NeedsStatementLayout(tokens, body, close);
         if (body < close)
         {
@@ -471,11 +494,12 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
         bool exceedsLine = (long)output.Column + width > style.LineLength;
         var head = Head(contents);
         bool subquery = head is Word.Select or Word.With || style.Dialect == SqlDialect.Standard && head is Word.Values or Word.Table;
-        bool expanded;
+        bool expanded, expandClauses = false;
         if (subquery)
         {
             layout = Layout.Statement;
-            expanded = cteBody || width >= style.SubqueryLength || style.ScopedJoins && HasScopedJoin(tokens, open + 1, close);
+            expandClauses = Width(contents) >= style.SubqueryLength || HasExpandedCase(tokens, open + 1, close);
+            expanded = cteBody || width >= style.SubqueryLength || expandClauses || style.ScopedJoins && HasScopedJoin(tokens, open + 1, close);
         }
         else if (layout == Layout.Columns) expanded = expandedTable;
         else if (layout == Layout.Constraint) expanded = exceedsLine || TokenRanges.ContainsComma(contents);
@@ -493,7 +517,7 @@ internal ref struct Renderer(ReadOnlySpan<char> source, Style style, bool materi
         if (cteBody) indent += style.IndentSize;
         output.Write("(");
         Region(tokens, open + 1, close, indent + style.IndentSize, depth + 1, layout,
-            subquery ? Width(contents) >= style.SubqueryLength : expanded, expanded);
+            subquery ? expandClauses : expanded, expanded);
         if (expanded || !contents.IsEmpty && contents[^1].Kind is Kind.LineComment or Kind.Directive or Kind.Batch) output.Line(indent);
         output.Write(")");
     }

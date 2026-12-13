@@ -110,6 +110,7 @@ internal sealed class Configuration
         Show("sql_function_case", style.Functions);
         Show("sql_type_case", style.Types);
         Show("sql_clause_alignment", style.RightAlign ? "right" : "left");
+        Show("sql_blank_line_between_statements", style.BlankLineBetweenStatements);
         Show("sql_join_indentation", style.ScopedJoins ? "scoped" : "flat");
         Show("sql_join_condition_order", style.JoinedColumnFirst ? "joined_first" : "preserve");
         Show("sql_dml_collapse_length", style.DmlLength);

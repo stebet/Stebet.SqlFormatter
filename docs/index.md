@@ -23,7 +23,7 @@ These rules also run on SQL additional files in Roslyn projects. [Analyzer and c
 | Category | Settings or behavior |
 | --- | --- |
 | [Casing and spacing](casing.md) | Keyword, function and type casing |
-| [Statements and clause alignment](statements.md) | DML collapse threshold and clause alignment |
+| [Statements and clause alignment](statements.md) | Statement spacing, DML collapse threshold and clause alignment |
 | [Join indentation and column order](joins.md) | Parent indentation and joined-column-first comparisons |
 | [Lists and predicates](lists.md) | List width, boolean operators, function arguments, and IN lists |
 | [INSERT columns and values](insert.md) | Column and value list layout |

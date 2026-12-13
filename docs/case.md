@@ -1,6 +1,6 @@
 # CASE expressions
 
-`sql_case_collapse_length` defaults to `100` in both dialects. A short expression stays compact. An expanded simple `CASE` indents each `WHEN` and keeps its `THEN` result on the same line.
+`sql_case_collapse_length` defaults to `100` in both dialects. A short expression stays compact. An expanded simple `CASE` indents `WHEN` and `ELSE` one level from the opening `CASE` and aligns `END` with it. The surrounding query places each clause on its own line even if the query is short.
 
 ## Standard SQL example
 
@@ -20,9 +20,10 @@ select case Status when 1 then 'open' else 'closed' end from Tickets;
 
 ```sql
 SELECT CASE Status
-  WHEN 1 THEN 'open'
-  ELSE 'closed'
-END FROM Tickets;
+         WHEN 1 THEN 'open'
+         ELSE 'closed'
+       END
+  FROM Tickets;
 ```
 
 [Configuration index](index.md)

@@ -34,7 +34,7 @@ await fixer.RegisterCodeFixesAsync(new CodeFixContext(sql, drift, (action, _) =>
 var operations = await fixes.Single().GetOperationsAsync(default);
 var updated = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetAdditionalDocument(sql.Id)!;
 var result = await updated.GetTextAsync();
-Check(result.ToString() == "select 1;\nselect 2;\n" && result.Encoding == source.Encoding, "workspace code fix and encoding");
+Check(result.ToString() == "select 1;\n\nselect 2;\n" && result.Encoding == source.Encoding, "workspace code fix and encoding");
 Check((await Analyze(updated.Project)).IsEmpty, "fixed document passes lint");
 project = updated.Project.AddAdditionalDocument("bad.SQL", SourceText.From("select 'incomplete"), filePath: Path.Combine(folder, "bad.SQL")).Project;
 project = project.AddAdditionalDocument("broken.sql", SourceText.From("select 1"), filePath: Path.Combine(folder, "broken.sql")).Project;
