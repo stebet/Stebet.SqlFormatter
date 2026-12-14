@@ -6,3 +6,8 @@ TestResults/
 .wrangler/
 node_modules/
 site/dist/
+extensions/vscode/dist/
+extensions/vscode/.vscode-test/
+extensions/vscode/LICENSE
+extensions/vscode/icon.png
+*.vsix

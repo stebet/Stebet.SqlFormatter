@@ -13,14 +13,14 @@ updates:
 
   # GitHub uses the npm ecosystem for pnpm manifests and lockfiles.
   - package-ecosystem: npm
-    directory: "/site"
+    directories: ["/site", "/extensions/vscode"]
     schedule:
       interval: weekly
     versioning-strategy: increase
     groups:
-      pnpm:
+      javascript:
         patterns: ["*"]
-      pnpm-security:
+      javascript-security:
         applies-to: security-updates
         patterns: ["*"]
 

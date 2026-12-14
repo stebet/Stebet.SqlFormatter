@@ -1,0 +1,75 @@
+{
+  "name": "sqlformatter",
+  "displayName": "Stebet SQL Formatter",
+  "description": "Format and lint SQL and T-SQL with your project's EditorConfig settings. Includes Quick Fixes and format on save.",
+  "version": "0.1.0",
+  "publisher": "stebet",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/stebet/Stebet.SqlFormatter.git",
+    "directory": "extensions/vscode"
+  },
+  "homepage": "https://sqlformat.stebet.net/",
+  "icon": "icon.png",
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Formatters",
+    "Linters"
+  ],
+  "keywords": [
+    "sql",
+    "tsql",
+    "sql server",
+    "editorconfig",
+    "sqlformat"
+  ],
+  "activationEvents": [
+    "onLanguage:sql"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "stebetSqlFormatter.showConfig",
+        "title": "Show Effective Configuration",
+        "category": "Stebet SQL Formatter",
+        "enablement": "editorLangId == sql && resourceScheme == file"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc -p . --noEmit && esbuild src/extension.ts --bundle --platform=node --target=node20 --external:vscode --minify --outfile=dist/extension.js",
+    "vscode:prepublish": "npm run build",
+    "package": "node package.mjs",
+    "test": "node --test test/server.test.mjs",
+    "test:editor": "node test/editor.mjs"
+  },
+  "dependencies": {
+    "vscode-languageclient": "12.0.0"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "11.0.13"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/vscode": "1.91.0",
+    "@vscode/test-electron": "3.1.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}
