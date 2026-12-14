@@ -59,8 +59,8 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 11.0.x
       - name: Pack selector and managed fallback
@@ -71,7 +71,7 @@ jobs:
           test "$(dotnet artifacts/fallback/tools/net11.0/any/sqlformat.dll --version)" = "sqlformat $VERSION"
           jq -e '.libraries | keys | map(split("/")[0]) | sort == ["Stebet.SqlFormat.Core", "sqlformat"]' artifacts/fallback/tools/net11.0/any/sqlformat.deps.json
           dotnet artifacts/fallback/tools/net11.0/any/sqlformat.dll lint tests/Stebet.SqlFormat.Tests/Fixtures/standard/portable.expected.sql
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: packages-portable
           path: artifacts/packages/*.nupkg
@@ -95,11 +95,11 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       EXECUTABLE: ${{ matrix.executable }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 11.0.x
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: packages-portable
           path: artifacts/feed
@@ -119,12 +119,12 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $publish = "src/Stebet.SqlFormat/bin/Release/net11.0/$env:RID/publish"
           tar -czf "artifacts/sqlformat-$env:RID.tar.gz" LICENSE -C $publish $env:EXECUTABLE
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: packages-${{ matrix.rid }}
           path: artifacts/native-package/*.nupkg
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.rid }}
           path: artifacts/*.tar.gz
@@ -140,7 +140,7 @@ jobs:
           npm ci --ignore-scripts
           npm run package
           npm test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: vsix-${{ matrix.rid }}
           path: artifacts/vsix/*.vsix
@@ -151,13 +151,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: '24.16.0'
           cache: npm
           cache-dependency-path: extensions/vscode/package-lock.json
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: vsix-linux-x64
           path: artifacts/vsix
@@ -205,7 +205,7 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -217,18 +217,18 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: node .github/scripts/release-plan.mjs --prepare
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.plan.outcome == 'success'
         with:
           name: release-notes
           path: release-notes.md
           if-no-files-found: error
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: packages-*
           merge-multiple: true
           path: packages
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: roslyn-analyzer
           path: packages
@@ -237,7 +237,7 @@ jobs:
         run: |
           ./tests/Test-Packages.ps1 -Feed packages -Version $env:VERSION
           Copy-Item .github/tool-feed.config packages/NuGet.Config
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: nuget-tool
           path: packages/
@@ -252,7 +252,7 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.x
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
