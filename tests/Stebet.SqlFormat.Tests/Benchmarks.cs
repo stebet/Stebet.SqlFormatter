@@ -47,6 +47,8 @@ internal static class Benchmarks
         var join = new StringBuilder("select * from T0 a0");
         for (int i = 1; i <= 32; i++) join.Append($" join T{i} a{i} on a{i / 2}.id=a{i}.id");
         Engine("32 joins", join.Append(';').ToString(), style);
+        Engine("identifiers", "select OrderHistoryTransactionId,ProductCategoryReference from OrderHistoryTransactions where ProductCategoryReference=1;", style);
+        Engine("numbers", "select 123456789123456789.1234567890,0x" + new string('A', 256) + ";", style);
 
         string small = SqlFormatter.Format("select A,B from Sales where Id=42;", style);
         Measure("short clean lint", small.Length, () => SqlFormatter.FirstDifference(small, style), 40_000);

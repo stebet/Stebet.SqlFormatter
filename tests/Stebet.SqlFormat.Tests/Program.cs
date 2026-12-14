@@ -41,6 +41,35 @@ Test("Dialect-specific vocabulary and string boundaries", () =>
         SqlFormatter.Format("select 'one'\n' two',U&\"d\\0061t\",X'0a',array[1,2];", standard));
 });
 
+Test("Identifier boundaries across vector lanes and scalar tails", () =>
+{
+    foreach (var dialect in new[] { SqlDialect.TSql, SqlDialect.Standard })
+    {
+        for (int length = 1; length <= 33; length++)
+        {
+            string name = "Az_09"[..Math.Min(length, 5)].PadRight(length, 'x');
+            CheckTokens(dialect, name);
+            CheckTokens(dialect, name, ",", name + "é\u0301雪", "+", "more_text");
+            if (dialect == SqlDialect.TSql)
+                CheckTokens(dialect, name + "@#$_9", ".", name, "$(Schema)", ".", "TableName");
+            else
+                CheckTokens(dialect, ":" + name + "é", ",", name, "$", "suffix_name");
+        }
+    }
+});
+
+Test("Number boundaries across vector lanes and scalar tails", () =>
+{
+    for (int length = 1; length <= 33; length++)
+    {
+        string digits = new('9', length);
+        string hex = "0x" + new string('f', length) + "Ac09";
+        CheckTokens(SqlDialect.TSql, hex, "G", ",", digits, "+", hex);
+        CheckTokens(SqlDialect.Standard, "." + digits, ",", digits + "." + digits + "e-" + digits, ";", digits);
+        CheckTokens(SqlDialect.TSql, digits, "e", "+", "other_value");
+    }
+});
+
 Test("Mixed dialect directory, T-SQL overrides and legacy settings", () => InDirectory(dir =>
 {
     string server = Directory.CreateDirectory(Path.Combine(dir, "server")).FullName;
@@ -652,6 +681,21 @@ void Test(string name, Action action)
 {
     try { action(); passed++; Console.WriteLine($"PASS {name}"); }
     catch (Exception e) { failed++; Console.Error.WriteLine($"FAIL {name}\n{e}"); }
+}
+
+static void CheckTokens(SqlDialect dialect, params string[] expected)
+{
+    string sql = string.Concat(expected);
+    Span<Token> storage = stackalloc Token[expected.Length];
+    var tokens = new TokenBuffer(storage, sql.Length);
+    try
+    {
+        Lexer.Scan(sql, dialect, ref tokens);
+        Equal(expected.Length, tokens.Count);
+        for (int i = 0; i < expected.Length; i++)
+            Equal(expected[i], sql.Substring(tokens[i].Start, tokens[i].Length));
+    }
+    finally { tokens.Dispose(); }
 }
 
 static void Equal<T>(T expected, T actual)

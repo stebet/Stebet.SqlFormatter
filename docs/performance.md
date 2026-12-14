@@ -1,5 +1,24 @@
 # Formatter performance
 
+## Vectorized lexer
+
+The .NET 11 lexer scans eight UTF-16 code units at a time with `Vector128<ushort>` for ASCII identifiers, decimal digits and hexadecimal digits. Unicode, T-SQL identifier extensions and short tails use the scalar scanner. The .NET Standard build and runtimes without hardware acceleration use scalar scanning throughout.
+
+The table shows **reductions in elapsed time** against [the previous lexer](https://github.com/stebet/Stebet.SqlFormatter/commit/e97ff17bb2663f891efaf1787f3670532f96e3cb). Each cell is the median percentage reduction across 51 paired measurements after warmup. A local harness alternated build order in one Windows x64 process with .NET SDK 11.0.101, Release builds and `DOTNET_TieredCompilation=0`. Both builds allocated zero managed bytes on the measuring thread for these in-memory operations.
+
+| Workload | Lint original | Lint formatted | Format original into pooled buffers |
+| --- | ---: | ---: | ---: |
+| HIBP database, 193 files | 13.1% | 3.4% | 3.1% |
+| T-SQL fixtures | 17.1% | 7.2% | 5.9% |
+| Standard SQL fixtures | 13.0% | 5.0% | 8.3% |
+| 32 joins | 7.9% | 2.8% | 4.8% |
+| Long identifiers | 58.8% | 30.3% | 30.7% |
+| Long decimal and hexadecimal literals | 52.5% | 26.2% | 23.3% |
+
+The last two rows isolate long tokens. A separate short-number workload took 1.2% longer to format, with lint times within 0.3% of baseline. Small differences varied between runs. The [benchmark suite](../tests/Stebet.SqlFormat.Tests/Benchmarks.cs) includes the long-token workloads.
+
+First-pass formatted text and lint offsets matched the baseline for all 194 database files and the AdventureWorks installation script with hardware intrinsics enabled and disabled. The baseline changed one database file and the AdventureWorks script again on a second pass, so those two inputs were excluded from timing.
+
 ## HIBP database
 
 This pass used a local copy of 194 SQL files totaling 2,116,294 bytes, with the upstream EditorConfig. The native tool rewrote 188 files. All 194 results matched the baseline byte for byte and passed lint after one format. [Baseline commit](https://github.com/stebet/Stebet.SqlFormatter/commit/59368cd9ffa27f8dca09a6375c407be2393a2c78)

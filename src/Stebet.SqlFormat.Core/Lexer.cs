@@ -1,6 +1,10 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 #if !NETSTANDARD2_0
 using System.Collections.Frozen;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using AsciiChar = System.Char;
 #endif
 
@@ -249,26 +253,18 @@ internal static class Lexer
                 kind = Kind.Number;
                 if (tsql && c == '0' && next is 'x' or 'X')
                 {
-                    pos++;
-                    while (pos < sql.Length && AsciiChar.IsAsciiHexDigit(sql[pos])) pos++;
+                    pos = EndOfHexDigits(sql, pos + 1);
                 }
                 else
                 {
-                    while (pos < sql.Length && AsciiChar.IsAsciiDigit(sql[pos])) pos++;
-                    if (c != '.' && pos < sql.Length && sql[pos] == '.')
-                    {
-                        pos++;
-                        while (pos < sql.Length && AsciiChar.IsAsciiDigit(sql[pos])) pos++;
-                    }
+                    if (AsciiChar.IsAsciiDigit(next)) pos = EndOfDigits(sql, pos + 1);
+                    if (c != '.' && pos < sql.Length && sql[pos] == '.') pos = EndOfDigits(sql, pos + 1);
                     if (pos < sql.Length && sql[pos] is 'e' or 'E')
                     {
                         int exponent = pos + 1;
                         if (exponent < sql.Length && sql[exponent] is '+' or '-') exponent++;
                         if (exponent < sql.Length && AsciiChar.IsAsciiDigit(sql[exponent]))
-                        {
-                            pos = exponent + 1;
-                            while (pos < sql.Length && AsciiChar.IsAsciiDigit(sql[pos])) pos++;
-                        }
+                            pos = EndOfDigits(sql, exponent + 1);
                     }
                 }
             }
@@ -280,12 +276,12 @@ internal static class Lexer
             else if (!tsql && (c == '?' || c == ':' && (char.IsLetter(next) || next == '_')))
             {
                 kind = Kind.Parameter;
-                if (c == ':') while (pos < sql.Length && IdentifierPart(sql[pos], false)) pos++;
+                if (c == ':') pos = EndOfIdentifier(sql, pos, false);
             }
             else if (char.IsLetter(c) || c == '_' || tsql && c is '@' or '#')
             {
                 kind = Kind.Word;
-                while (pos < sql.Length && IdentifierPart(sql[pos], tsql) && !(sql[pos] == '$' && pos + 1 < sql.Length && sql[pos + 1] == '(')) pos++;
+                pos = EndOfIdentifier(sql, pos, tsql);
                 var name = sql[start..pos];
                 if (tsql && startOfLine && name.Equals("GO", StringComparison.OrdinalIgnoreCase) && IsBatchTail(sql[pos..EndOfLine(sql, pos)]))
                 {
@@ -335,8 +331,82 @@ internal static class Lexer
         return (prepareLayout, hasLineComments);
     }
 
+#if !NETSTANDARD2_0
+    private enum AsciiRun { Decimal, Hex, Identifier }
+
+    // Unsigned subtraction puts values below 'first' above the range as well.
+    private static Vector128<ushort> InRange(Vector128<ushort> chars, char first, char last) =>
+        Vector128.LessThanOrEqual(chars - Vector128.Create((ushort)first), Vector128.Create((ushort)(last - first)));
+
+    // Inlining lets the JIT specialize the loop for each character class.
+    // Return true at the first nonmatching lane, false when out of full vectors.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool ScanAscii(ReadOnlySpan<char> sql, ref int pos, AsciiRun run)
+    {
+        if (!Vector128.IsHardwareAccelerated) return false;
+        ref ushort start = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(sql));
+        // Only load complete vectors. The caller handles up to seven remaining characters.
+        while (pos <= sql.Length - Vector128<ushort>.Count)
+        {
+            var chars = Vector128.LoadUnsafe(ref start, (nuint)pos);
+            var valid = InRange(chars, '0', '9');
+            if (run != AsciiRun.Decimal)
+            {
+                // Fold ASCII letters to lowercase without discarding non-ASCII bits.
+                var lower = chars | Vector128.Create((ushort)0x20);
+                valid |= InRange(lower, 'a', run == AsciiRun.Hex ? 'f' : 'z');
+                if (run == AsciiRun.Identifier) valid |= Vector128.Equals(chars, Vector128.Create((ushort)'_'));
+            }
+            uint stops = (~valid).ExtractMostSignificantBits();
+            if (stops != 0)
+            {
+                pos += BitOperations.TrailingZeroCount(stops);
+                return true;
+            }
+            pos += Vector128<ushort>.Count;
+        }
+        return false;
+    }
+#endif
+
+    private static int EndOfDigits(ReadOnlySpan<char> sql, int pos)
+    {
+#if !NETSTANDARD2_0
+        if (ScanAscii(sql, ref pos, AsciiRun.Decimal)) return pos;
+#endif
+        while (pos < sql.Length && AsciiChar.IsAsciiDigit(sql[pos])) pos++;
+        return pos;
+    }
+
+    private static int EndOfHexDigits(ReadOnlySpan<char> sql, int pos)
+    {
+#if !NETSTANDARD2_0
+        if (ScanAscii(sql, ref pos, AsciiRun.Hex)) return pos;
+#endif
+        while (pos < sql.Length && AsciiChar.IsAsciiHexDigit(sql[pos])) pos++;
+        return pos;
+    }
+
+    private static int EndOfIdentifier(ReadOnlySpan<char> sql, int pos, bool tsql)
+    {
+#if !NETSTANDARD2_0
+        // Leave Unicode and T-SQL extensions (including SQLCMD substitutions) to the scalar path.
+        if (ScanAscii(sql, ref pos, AsciiRun.Identifier) && AsciiChar.IsAscii(sql[pos]) && !IsTSqlIdentifierExtension(sql[pos], tsql))
+            return pos;
+#endif
+        while (pos < sql.Length && IdentifierPart(sql[pos], tsql))
+        {
+            if (sql[pos] == '$' && pos + 1 < sql.Length && sql[pos + 1] == '(') break;
+            pos++;
+        }
+        return pos;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsTSqlIdentifierExtension(char c, bool tsql) => tsql && c is '@' or '#' or '$';
+
     private static bool IdentifierPart(char c, bool tsql) => AsciiChar.IsAscii(c)
-        ? AsciiChar.IsAsciiLetterOrDigit(c) || c == '_' || tsql && c is '@' or '#' or '$'
+        ? AsciiChar.IsAsciiLetterOrDigit(c) || c == '_' || IsTSqlIdentifierExtension(c, tsql)
         : char.IsLetterOrDigit(c) || char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark;
 
     private static bool ExpectsOperand(Token t) => t.Kind is Kind.Open or Kind.Comma or Kind.Operator or Kind.Unary
@@ -348,8 +418,7 @@ internal static class Lexer
     private static bool IsBatchTail(ReadOnlySpan<char> tail)
     {
         tail = tail.TrimStart();
-        int i = 0;
-        while (i < tail.Length && AsciiChar.IsAsciiDigit(tail[i])) i++;
+        int i = EndOfDigits(tail, 0);
         tail = tail[i..].TrimStart();
         while (tail.StartsWith("/*"))
         {
