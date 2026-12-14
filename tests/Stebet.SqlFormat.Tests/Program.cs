@@ -340,7 +340,9 @@ Test("CLI version and command help", () =>
     var version = RunCli("--version");
     Equal(0, version.Status);
     Equal("", version.Error);
-    Contains($"sqlformat {typeof(Cli).Assembly.GetName().Version!.ToString(3)}", version.Output);
+    Equal(true, version.Output.StartsWith("sqlformat ", StringComparison.Ordinal));
+    var displayed = Version.Parse(version.Output["sqlformat ".Length..].Trim());
+    Equal(typeof(Cli).Assembly.GetName().Version!.ToString(3), displayed.ToString(3));
     foreach (var command in new[] { "format", "lint" })
     {
         var help = RunCli(command, "--help");
@@ -354,6 +356,59 @@ Test("CLI version and command help", () =>
     }
     Contains("--version", RunCli("--help").Output);
     Contains("--check", RunCli("--help").Output);
+});
+
+Test("Shell completion scripts and help", () =>
+{
+    Contains("sqlformat completions", RunCli("--help").Output);
+    Contains("powershell", RunCli("completions", "--help").Output);
+    foreach (var (shell, registration) in new[] {
+        ("powershell", "Register-ArgumentCompleter"), ("bash", "complete -o default"),
+        ("zsh", "compdef"), ("fish", "complete -c sqlformat") })
+    {
+        var script = RunCli("completions", shell);
+        Equal(0, script.Status);
+        Equal("", script.Error);
+        Contains(registration, script.Output);
+        Contains("sqlformat __complete", script.Output);
+        Equal(false, script.Output.Contains('\r'));
+    }
+    Equal(2, RunCli("completions").Status);
+    Equal(2, RunCli("completions", "unknown").Status);
+    Equal(2, RunCli("completions", "bash", "extra").Status);
+});
+
+Test("Completion follows the command and leaves path completion to the shell", () =>
+{
+    static string[] Suggest(params string[] words)
+    {
+        var result = RunCli(["__complete", .. words]);
+        Equal(0, result.Status);
+        Equal("", result.Error);
+        return result.Output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    Equal("format lint config completions --check --version --help -h", string.Join(' ', Suggest()));
+    Equal("powershell bash zsh fish", string.Join(' ', Suggest("completions")));
+    Equal("--help -h", string.Join(' ', Suggest("config")));
+    Equal(true, Suggest("format", "with spaces.sql").Contains("--stdout"));
+    Equal(true, Suggest("format").Contains("--check"));
+    foreach (var command in new[] { "lint", "--check" })
+    {
+        var flags = Suggest(command);
+        Equal(true, flags.Contains("--diff"));
+        Equal(false, flags.Contains("--stdout"));
+        Equal(false, flags.Contains("--check"));
+    }
+    Equal(false, Suggest("format", "--check").Contains("--stdout"));
+    Equal(false, Suggest("format", "--diff").Contains("--stdout"));
+    Equal(false, Suggest("format", "--stdout").Contains("--diff"));
+    Equal(false, Suggest("lint", "-r").Contains("--no-recursive"));
+    Equal(false, Suggest("lint", "-", "--stdin-filename=buffer.sql").Contains("--stdin-filename"));
+    Equal(0, Suggest("format", "--stdin-filename").Length);
+    Equal(0, Suggest("lint", "--", "path.sql").Length);
+    Equal(0, Suggest("config", "file.sql").Length);
+    Equal(0, Suggest("unknown").Length);
 });
 
 Test("Check aliases, summaries and fix suggestions preserve traversal and paths", () => InDirectory(dir =>

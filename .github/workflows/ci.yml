@@ -1,9 +1,11 @@
-name: Build and test
+name: Validate formatter and site
 
 on:
-  push:
-  pull_request:
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -11,6 +13,8 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v5
@@ -19,7 +23,7 @@ jobs:
             8.0.x
             11.0.x
       - name: Run Release tests
-        run: dotnet test Stebet.SqlFormat.slnx -c Release
+        run: dotnet test Stebet.SqlFormat.slnx -c Release -p:Version="$VERSION"
       - uses: pnpm/action-setup@v6.1.1
         with:
           package_json_file: site/package.json
@@ -68,7 +72,7 @@ jobs:
       - name: Pack and test the Roslyn analyzer in a consuming project
         shell: pwsh
         run: |
-          dotnet pack src/Stebet.SqlFormat.CodeFixes -c Release --no-build -o artifacts/analyzer-package
+          dotnet pack src/Stebet.SqlFormat.CodeFixes -c Release --no-build -p:Version=$env:VERSION -o artifacts/analyzer-package
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests/Stebet.SqlFormat.Analyzers.Tests/Test-Package.ps1 -Feed artifacts/analyzer-package
       - uses: actions/upload-artifact@v4
@@ -76,14 +80,3 @@ jobs:
           name: roslyn-analyzer
           path: artifacts/analyzer-package/*.nupkg
           if-no-files-found: error
-
-  deploy-site:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: tests
-    uses: ./.github/workflows/deploy-site.yml
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-
-  packages:
-    needs: tests
-    uses: ./.github/workflows/package.yml

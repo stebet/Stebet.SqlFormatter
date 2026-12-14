@@ -49,6 +49,7 @@ internal static class Cli
         if (command is null or "format") output.WriteLine(FormatUsage);
         if (command is null or "lint" or "--check") output.WriteLine(LintUsage);
         if (command is null or "config") output.WriteLine(ConfigUsage);
+        if (command is null) output.WriteLine(Completions.Usage);
         if (command == "config") return;
         if (command is null) output.WriteLine("sqlformat --version                                   Show the sqlformat version.");
         if (command == "format") output.WriteLine("  --check         Check formatting without changing files (same as lint).");
@@ -58,6 +59,12 @@ internal static class Cli
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr, TextReader? stdin = null)
     {
         if (args is ["--help"] or ["-h"]) { Help(stdout); return 0; }
+        if (args is ["completions", ..]) return Completions.WriteScript(args, stdout, stderr);
+        if (args is ["__complete", ..])
+        {
+            Completions.Suggest(args.AsSpan(1), stdout);
+            return 0;
+        }
         if (args is ["--version"])
         {
             var version = typeof(Cli).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;

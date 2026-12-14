@@ -1,6 +1,9 @@
-name: Package .NET tool
+name: Build and test
 
-on: workflow_call
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -9,18 +12,52 @@ env:
   PROJECT: src/Stebet.SqlFormat/Stebet.SqlFormat.csproj
 
 jobs:
-  portable:
+  version:
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - name: Use the original run time in UTC, including on retries
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          version="$(date -u -d "$created" +%y%m.%d%H.%M%S).$GITHUB_RUN_NUMBER"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Building $version" >> "$GITHUB_STEP_SUMMARY"
+
+  tests:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  deploy-site:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: tests
+    uses: ./.github/workflows/deploy-site.yml
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+  portable:
+    needs: [version, tests]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
       - name: Pack selector and managed fallback
-        run: dotnet pack "$PROJECT" -c Release -o artifacts/packages
+        run: dotnet pack "$PROJECT" -c Release -p:Version="$VERSION" -o artifacts/packages
       - name: Run the packaged fallback
         run: |
           unzip -q artifacts/packages/Stebet.SqlFormatter.any.*.nupkg -d artifacts/fallback
+          test "$(dotnet artifacts/fallback/tools/net11.0/any/sqlformat.dll --version)" = "sqlformat $VERSION"
           jq -e '.libraries | keys | map(split("/")[0]) | sort == ["Stebet.SqlFormat.Core", "sqlformat"]' artifacts/fallback/tools/net11.0/any/sqlformat.deps.json
           dotnet artifacts/fallback/tools/net11.0/any/sqlformat.dll lint tests/Stebet.SqlFormat.Tests/Fixtures/standard/portable.expected.sql
       - uses: actions/upload-artifact@v4
@@ -30,7 +67,7 @@ jobs:
           if-no-files-found: error
 
   native:
-    needs: portable
+    needs: [version, portable]
     strategy:
       fail-fast: false
       matrix:
@@ -44,6 +81,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       RID: ${{ matrix.rid }}
+      VERSION: ${{ needs.version.outputs.version }}
       EXECUTABLE: ${{ matrix.executable }}
     steps:
       - uses: actions/checkout@v4
@@ -57,7 +95,7 @@ jobs:
       - name: Compile native implementation and verify tool installation
         shell: pwsh
         run: |
-          dotnet pack $env:PROJECT -c Release -r $env:RID -o artifacts/native-package
+          dotnet pack $env:PROJECT -c Release -r $env:RID -p:Version=$env:VERSION -o artifacts/native-package
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item artifacts/native-package/*.nupkg artifacts/feed
           Copy-Item .github/tool-feed.config artifacts/feed/NuGet.Config
@@ -65,10 +103,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $payload = Get-ChildItem artifacts/tools/.store -Recurse -Filter DotnetToolSettings.xml | Where-Object { $_.Directory.Name -eq $env:RID }
           if (!$payload) { throw "Installer did not select the native $env:RID implementation." }
+          if ((& ./artifacts/tools/sqlformat --version) -ne "sqlformat $env:VERSION") { throw 'Incorrect tool version.' }
           & ./artifacts/tools/sqlformat lint tests/Stebet.SqlFormat.Tests/Fixtures/join-tree.expected.sql
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $publish = "src/Stebet.SqlFormat/bin/Release/net11.0/$env:RID/publish"
-          tar -czf "artifacts/sqlformat-$env:RID.tar.gz" -C $publish $env:EXECUTABLE
+          tar -czf "artifacts/sqlformat-$env:RID.tar.gz" LICENSE -C $publish $env:EXECUTABLE
       - uses: actions/upload-artifact@v4
         with:
           name: packages-${{ matrix.rid }}
@@ -81,8 +120,10 @@ jobs:
           if-no-files-found: error
 
   assemble:
-    needs: native
+    needs: [version, native]
     runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -90,23 +131,44 @@ jobs:
           pattern: packages-*
           merge-multiple: true
           path: packages
-      - name: Verify every advertised implementation is in the feed
+      - uses: actions/download-artifact@v4
+        with:
+          name: roslyn-analyzer
+          path: packages
+      - name: Verify the analyzer and every advertised implementation
         shell: pwsh
         run: |
-          $pointer = Get-ChildItem packages -Filter 'Stebet.SqlFormatter.*.nupkg' | Where-Object Name -match '^Stebet\.SqlFormatter\.\d'
-          if (@($pointer).Count -ne 1) { throw 'Expected one tool selector package.' }
-          $version = $pointer.Name -replace '^Stebet\.SqlFormatter\.|\.nupkg$',''
-          $zip = [IO.Compression.ZipFile]::OpenRead($pointer.FullName)
-          try {
-            $reader = [IO.StreamReader]::new($zip.GetEntry('tools/any/any/DotnetToolSettings.xml').Open())
-            try { $settings = [xml]$reader.ReadToEnd() } finally { $reader.Dispose() }
-          } finally { $zip.Dispose() }
-          foreach ($entry in $settings.DotNetCliTool.RuntimeIdentifierPackages.RuntimeIdentifierPackage) {
-            if (!(Test-Path -LiteralPath "packages/$($entry.Id).$version.nupkg")) { throw "Missing $($entry.Id)" }
-          }
+          ./tests/Test-Packages.ps1 -Feed packages -Version $env:VERSION
           Copy-Item .github/tool-feed.config packages/NuGet.Config
       - uses: actions/upload-artifact@v4
         with:
           name: nuget-tool
           path: packages/
           if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'stebet/Stebet.SqlFormatter'
+    needs: assemble
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nuget-tool
+          path: packages
+      - name: Sign in to NuGet.org with GitHub OIDC
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: Stebet
+      - name: Publish analyzer and runtime packages before the tool selector
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          for package in packages/Stebet.SqlFormatter.[A-Za-z]*.nupkg packages/Stebet.SqlFormatter.[0-9]*.nupkg; do
+            dotnet nuget push "$package" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+          done

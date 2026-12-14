@@ -28,19 +28,32 @@ By default, each join nests under the table it references. The formatter puts th
 
 ## Install
 
-Download the **nuget-tool** artifact from a successful GitHub Actions run, extract its packages into a directory, and install from that directory with the .NET 11 SDK.
+Install [Stebet.SqlFormatter from NuGet](https://www.nuget.org/packages/Stebet.SqlFormatter) with the .NET 11 SDK.
 
 ```console
-dotnet tool install --global Stebet.SqlFormatter --configfile ./packages/NuGet.Config
+dotnet tool install --global Stebet.SqlFormatter
 sqlformat --version
 sqlformat --help
 ```
 
 The SDK selects a trimmed, single-executable Native AOT implementation for Windows, Linux (glibc), and macOS on x64 or ARM64. The package set also includes an `any` framework-dependent implementation for other compatible .NET 11 runtimes. For standalone use, extract the executable from the matching **binary-<rid>** artifact. [Tool packaging](https://learn.microsoft.com/en-us/dotnet/core/tools/rid-specific-tools)
 
+## Tab completion
+
+Run the command for your shell or add it to your shell profile. In Zsh, run it after `compinit`.
+
+| Shell | Command |
+| --- | --- |
+| PowerShell | `sqlformat completions powershell \| Out-String \| Invoke-Expression` |
+| Bash | `source <(sqlformat completions bash)` |
+| Zsh | `source <(sqlformat completions zsh)` |
+| Fish | `sqlformat completions fish \| source` |
+
+Try pressing Tab after `sqlformat fo` or `sqlformat format --d`. Your shell handles file and directory names.
+
 ## Usage
 
-For build diagnostics and an editor code fix in C# and Visual Basic projects, install the separate analyzer package. Set `SqlFormatIncludeSqlFiles` to `true` to discover SQL files automatically. [Roslyn setup](docs/roslyn.md)
+For build diagnostics and an editor code fix in C# and Visual Basic projects, run `dotnet add package Stebet.SqlFormatter.Analyzers`. Set `SqlFormatIncludeSqlFiles` to `true` to discover SQL files automatically. [Roslyn setup](docs/roslyn.md)
 
 ```console
 sqlformat lint database
@@ -110,6 +123,14 @@ dotnet pack src/Stebet.SqlFormat -c Release -r win-x64 -o artifacts/packages
 dotnet tool install --tool-path artifacts/tools --add-source ./artifacts/packages Stebet.SqlFormatter
 ```
 
-The test executable checks paired SQL fixtures, second-pass stability, and CLI behavior. GitHub Actions reports formatter line and branch coverage and builds the tool package set. [SQL fixtures](tests/Stebet.SqlFormat.Tests/Fixtures) · [CI workflow](.github/workflows/ci.yml)
+The test executable checks paired SQL fixtures, second-pass stability, and CLI behavior. GitHub Actions reports formatter line and branch coverage and builds the tool package set. [SQL fixtures](tests/Stebet.SqlFormat.Tests/Fixtures) · [CI workflow](.github/workflows/package.yml)
+
+After tests and native installation checks pass, pushes to `main` publish the CLI and Roslyn analyzer to NuGet.org using trusted publishing. Pull requests, other branches and manual runs only build and verify the packages. To install a build from CI, extract the **nuget-tool** artifact into `./packages` and pass `--configfile ./packages/NuGet.Config` to `dotnet tool install`.
+
+All packages in a run share `YYMM.ddHH.mmss.buildnumber`, using the run's UTC creation time and GitHub Actions run number. Run 1 at 21:36:00 UTC on December 14, 2026 produces `2612.1421.3600.1`. NuGet removes leading zeros from numeric fields. The CLI displays the original timestamp.
 
 The performance report compares native CLI timings, engine throughput, and managed allocations on standard SQL, T-SQL and join-heavy queries. [Benchmarks and results](docs/performance.md)
+
+## License
+
+The software is licensed under the [MIT License](LICENSE). The Stebet logo (`icon.png`) is excluded from the software license. The [sample SQL and fonts](site/README.md#example-and-fonts) retain their own licenses.

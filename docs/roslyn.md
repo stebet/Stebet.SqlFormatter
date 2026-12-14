@@ -1,14 +1,17 @@
 # SQL formatting in Roslyn projects
 
-`Stebet.SqlFormatter.Analyzers` checks standalone SQL files included as `AdditionalFiles` in a C# or Visual Basic project. Download the **roslyn-analyzer** artifact from CI, extract the package into a local NuGet source, and add the following to the consuming project.
+`Stebet.SqlFormatter.Analyzers` checks standalone SQL files included as `AdditionalFiles` in a C# or Visual Basic project. Install the [analyzer from NuGet](https://www.nuget.org/packages/Stebet.SqlFormatter.Analyzers) in the consuming project.
+
+```console
+dotnet add package Stebet.SqlFormatter.Analyzers
+```
+
+To discover all SQL files, add the following property to the project. Set `PrivateAssets="all"` on the generated package reference to avoid passing the analyzer to downstream projects.
 
 ```xml
 <PropertyGroup>
   <SqlFormatIncludeSqlFiles>true</SqlFormatIncludeSqlFiles>
 </PropertyGroup>
-<ItemGroup>
-  <PackageReference Include="Stebet.SqlFormatter.Analyzers" Version="0.1.0" PrivateAssets="all" />
-</ItemGroup>
 ```
 
 Automatic discovery is off by default. Enabling it adds `**/*.sql` under the project directory, respects the SDK's default exclusions such as `bin` and `obj`, and skips files already included as `AdditionalFiles`. To enable it across projects using the package, set the property in `Directory.Build.props`.
@@ -42,3 +45,7 @@ To enforce formatting on a build, add `SQL001` to the project’s `WarningsAsErr
 ## Compatibility
 
 The diagnostic analyzer and editor code fix target .NET Standard 2.0 and use Roslyn 4.14 APIs. The CLI and the analyzer share the lexer, rule implementations and option parser. The .NET 11 CLI uses the .NET 11 build of the engine and its own directory traversal. The analyzer package contains the portable engine, diagnostic analyzer and code fix. The host supplies the Roslyn assemblies. [Roslyn additional-document code fix API](https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.codefixes.exportcodefixproviderattribute.documentkinds)
+
+## License
+
+The software is licensed under MIT. The Stebet logo is excluded from the software license.

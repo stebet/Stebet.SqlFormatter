@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Package.props" />
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -6,11 +7,9 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>sqlformat</ToolCommandName>
     <PackageId>Stebet.SqlFormatter</PackageId>
-    <Version>0.1.0</Version>
-    <Authors>stebet</Authors>
+    <Title>Stebet.SqlFormatter</Title>
     <Description>EditorConfig-driven formatter and style linter for standard SQL and SQL Server T-SQL.</Description>
-    <RepositoryUrl>https://github.com/stebet/Stebet.SqlFormatter</RepositoryUrl>
-    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>sql;tsql;sql-server;formatter;linter;editorconfig;dotnet-tool</PackageTags>
     <ToolPackageRuntimeIdentifiers>win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64;any</ToolPackageRuntimeIdentifiers>
     <RuntimeIdentifiers>any</RuntimeIdentifiers>
     <PublishAot Condition="'$(RuntimeIdentifier)' != 'any'">true</PublishAot>
@@ -20,7 +19,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Stebet.SqlFormat.Core/Stebet.SqlFormat.Core.csproj" />
-    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Update="README.md" Pack="true" PackagePath="/" />
     <InternalsVisibleTo Include="Stebet.SqlFormat.Tests" />
   </ItemGroup>
   <!-- A plain pack builds the selector and portable fallback. CI packs each native RID on its matching host. -->

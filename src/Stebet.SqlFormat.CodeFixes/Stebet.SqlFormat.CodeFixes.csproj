@@ -1,15 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Package.props" />
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <PackageId>Stebet.SqlFormatter.Analyzers</PackageId>
-    <Version>0.1.0</Version>
-    <Authors>stebet</Authors>
+    <Title>Stebet.SqlFormatter Roslyn Analyzers</Title>
+    <PackageTags>sql;tsql;formatter;editorconfig;roslyn;analyzer;codefix</PackageTags>
     <Description>Lint and format SQL additional files in C# and Visual Basic projects.</Description>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
-    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Stebet.SqlFormat.Analyzers/Stebet.SqlFormat.Analyzers.csproj" PrivateAssets="all" />
