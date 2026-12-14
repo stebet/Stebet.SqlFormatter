@@ -8,6 +8,8 @@ Each comparison uses your current settings and varies only the option on that ca
 
 The site saves only settings and the current step to local storage. Scripts stay in memory in the tab. The browser runs the shared .NET formatter, option parser and lexer through WebAssembly. It never executes SQL or connects to a database.
 
+Open **Install** in the header or **Install tools** in the config review to find NuGet links and commands. Choose **Both**, **CLI only** or **Analyzer only** to preview and copy a coding agent prompt. The prompt uses the same SQL section as the download and excludes scripts and filenames.
+
 ## Build and preview
 
 Use the .NET 11 SDK, Node 24 and the pnpm version pinned in [package.json](package.json). From the repository root, run

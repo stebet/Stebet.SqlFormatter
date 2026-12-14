@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { dotnet } from './dist/_framework/dotnet.js';
 import { activeSteps, comparison, options, sample, steps } from './src/steps.ts';
+import { agentPrompt, editorConfig } from './src/install.ts';
 
 const runtime = await dotnet.create();
 const { Program } = await runtime.getAssemblyExports(runtime.getConfig().mainAssemblyName);
@@ -26,6 +27,16 @@ for (const step of steps) {
 
 const chosen = { ...defaults, sql_keyword_case: 'lower', sql_clause_alignment: 'left', indent_size: '4',
   sql_dml_collapse_length: '0', sql_blank_line_between_statements: 'false', sql_tsql_declare_assignment_new_line: 'true' };
+for (const target of ['cli', 'analyzer', 'both']) {
+  const settings = { ...chosen, sql_dialect: 'standard', unrelated: 'private.sql' };
+  const prompt = agentPrompt(target, settings);
+  assert.equal(prompt.includes('dotnet tool run sqlformat'), target !== 'analyzer');
+  assert.equal(prompt.includes('Stebet.SqlFormatter.Analyzers'), target !== 'cli');
+  assert.equal(prompt.includes('SqlFormatIncludeSqlFiles'), target !== 'cli');
+  assert.ok(prompt.includes(editorConfig(settings)));
+  assert.match(prompt, /sql_keyword_case = lower/);
+  assert.doesNotMatch(prompt, /private\.sql|sql_tsql_|end_of_line =/);
+}
 for (const step of steps) {
   for (const value of Object.keys(step.choices)) {
     const { values } = comparison(step, chosen, value);
@@ -63,8 +74,7 @@ try {
   for (const settings of [defaults, { ...customized, sql_dialect: 'tsql' }, customized]) {
     const values = options(settings);
     const script = sample(settings, source);
-    const text = Object.entries(values).map(([key, value]) => key + ' = ' + value).join('\n');
-    writeFileSync(config, 'root = true\n\n[*.sql]\n' + text + '\n');
+    writeFileSync(config, 'root = true\n\n' + editorConfig(settings));
     const expected = run(['format', '-', '--stdin-filename', 'sample.sql'], script);
     assert.equal(format(script, values), expected);
     if (settings === defaults) assert.equal(format(script, {}), expected);

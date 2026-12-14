@@ -1,4 +1,5 @@
 import { steps, activeSteps, sample, comparison, options, type Step, type Settings } from './steps.ts';
+import { agentPrompt, editorConfig } from './install.ts';
 
 interface Formatter {
   Format(sql: string, keys: string[], values: string[]): string;
@@ -354,13 +355,58 @@ $('#formatted').onclick = () => showScript(false);
 
 function review() {
   $<HTMLDialogElement>('#settings').close();
-  const text = Object.entries(options(settings)).map(([key, value]) => key + ' = ' + value).join('\n');
-  $('#config pre').textContent = '[*.sql]\n' + text + '\n';
+  $('#config pre').textContent = editorConfig(settings);
   $('#copy-config span').textContent = 'Copy';
   $<HTMLDialogElement>('#config').showModal();
   $('#config pre').scrollTo(0, 0);
 }
 $('#review').onclick = $('#view').onclick = $('#skip').onclick = review;
+
+const packages = $<HTMLDialogElement>('#packages');
+const promptPreview = $('#agent-prompt');
+const copyStatus = $('#copy-status');
+const targets = packages.querySelectorAll<HTMLButtonElement>('[data-target]');
+let copyTimer: number | undefined;
+function clearFeedback() {
+  clearTimeout(copyTimer);
+  copyStatus.textContent = '';
+  const button = packages.querySelector('.copied');
+  button?.classList.remove('copied');
+  button?.querySelector('use')!.setAttribute('href', '#copy');
+}
+
+function chooseTarget(button: HTMLButtonElement) {
+  const target = button.dataset.target;
+  if (target !== 'cli' && target !== 'analyzer' && target !== 'both') return;
+  for (const item of targets) item.ariaPressed = String(item === button);
+  promptPreview.textContent = agentPrompt(target, settings);
+  clearFeedback();
+}
+for (const button of targets) button.onclick = () => chooseTarget(button);
+$('#install').onclick = $('#install-config').onclick = () => {
+  chooseTarget($<HTMLButtonElement>('#packages [data-target][aria-pressed=true]'));
+  $<HTMLDetailsElement>('#packages details').open = false;
+  packages.showModal();
+  $('#packages .scroll').scrollTo(0, 0);
+};
+for (const button of packages.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+  button.onclick = async () => {
+    clearFeedback();
+    const content = $('#' + button.dataset.copy);
+    try {
+      await navigator.clipboard.writeText(content.textContent);
+      copyStatus.textContent = content === promptPreview ? 'Prompt copied' : 'Install command copied';
+      button.classList.add('copied');
+      button.querySelector('use')!.setAttribute('href', '#tick');
+    } catch {
+      if (content === promptPreview) $<HTMLDetailsElement>('#packages details').open = true;
+      window.getSelection()?.selectAllChildren(content);
+      copyStatus.textContent = 'Selected for copying. Press Ctrl/Cmd+C';
+    }
+    copyTimer = window.setTimeout(clearFeedback, 2000);
+  };
+}
+
 $('#copy-config').onclick = async () => {
   const pre = $('#config pre');
   try {
@@ -400,13 +446,13 @@ async function start() {
   const response = await fetch('AdventureWorks.sql.txt');
   if (!response.ok) throw new Error('Could not load AdventureWorks');
   source = (await response.text()).replaceAll('\r\n', '\n');
-  restore();
   render();
   $('#builder').hidden = false;
   $<HTMLButtonElement>('#view').disabled = false;
   $<HTMLButtonElement>('#use-sql').disabled = false;
   $('#loading').remove();
 }
+restore();
 start().catch(error => {
   console.error(error);
   $('#loading').textContent = 'Could not load the formatter. Check that WebAssembly is enabled and reload this page.';

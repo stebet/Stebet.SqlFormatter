@@ -207,8 +207,10 @@ kbd {
 #preview span:last-child { display: flex; align-items: center; gap: 7px; padding-left: 14px; margin-left: 6px; border-left: 1px solid #344050; color: var(--accent) }
 #preview:hover span:last-child { text-decoration: underline }
 #feedback:not(:empty) { margin-top: 15px }
-#use-sql { margin-right: 20px; font-size: 13.5px; color: #bfcbda }
-#use-sql:hover, #use-example { color: var(--accent) }
+#use-sql, #install { margin-right: 20px; font-size: 13.5px; color: #bfcbda }
+#install { gap: 6px }
+#install svg { color: var(--accent) }
+#use-sql:hover, #install:hover, #use-example { color: var(--accent) }
 #input { width: min(92%, 820px) }
 #sql { font: 14px/1.6 var(--mono); padding: 14px; color: var(--text); background: var(--bg); border: 1px solid #3b4c5f; border-radius: 9px; height: 40vh; resize: vertical; tab-size: 4 }
 #sql:focus { outline: 1px solid var(--accent) }
@@ -257,6 +259,33 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 .tabs { gap: 6px }
 .tabs button { padding: 7px 13px; color: var(--secondary) }
 .tabs [aria-pressed=true] { background: #20403d; color: var(--accent) }
+#install-config { margin-right: auto; color: var(--accent) }
+#packages { width: min(94%, 934px) }
+#packages .scroll { margin: -5px; padding: 5px }
+#packages h3 { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 610; letter-spacing: -.3px; margin: 0 }
+#packages h3 svg { color: var(--accent); width: 21px; height: 21px }
+#packages code { font: 13px/1.55 var(--mono); color: var(--text); overflow-wrap: anywhere }
+.package-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 20px 0 24px }
+.package-grid section { padding: 18px; background: #151e29; border: 1px solid #2d3947; border-radius: 12px }
+.package-grid a { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; color: var(--accent); text-decoration: none; margin-top: 4px; overflow-wrap: anywhere; max-width: 100% }
+.package-grid a:hover, summary:hover { text-decoration: underline }
+.package-grid a svg { width: 16px; height: 16px }
+.package-grid p { margin-top: 12px }
+.package-grid p code { display: inline-block; max-width: 100% }
+.package-grid p:first-of-type { min-height: 3em }
+.snippet { display: flex; gap: 6px; padding: 11px 8px 11px 13px; margin-top: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); align-items: start }
+#packages .snippet code { color: #b9eddd; flex: 1 }
+.snippet button { width: 32px; min-height: 32px; flex: none; margin-top: -4px }
+.snippet button:hover, .snippet .copied { background: #1a3936; color: var(--accent) }
+.agent > p { margin-top: 6px }
+.prompt-actions { flex-wrap: wrap; justify-content: space-between; gap: 12px; margin: 18px 0 12px }
+.prompt-actions .tabs { padding: 4px; gap: 2px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg) }
+.prompt-actions .tabs button:hover { color: var(--text) }
+.prompt-actions .primary { min-width: 160px }
+.agent summary { cursor: pointer; color: var(--secondary); font-size: 13px; width: fit-content }
+.agent pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 10px; color: #d7e2ef }
+#copy-status { position: absolute; bottom: 16px; align-self: center; background: #1b443d; color: #b9eddd; border-radius: 8px; padding: 7px 14px; font-size: 13px; pointer-events: none }
+#copy-status:empty { display: none }
 @media (max-width: 1180px) {
   .container { width: 94% }
   #choices { gap: 13px }
@@ -304,12 +333,17 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
   #track { flex: 0 0 100%; order: 1 }
   #track button { position: static; height: 28px }
   main { padding: 16px 0 0 }
+  .package-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 16px 0 20px }
+  .package-grid section { padding: 14px }
+  .package-grid p:first-of-type { min-height: auto }
 }
 @media (max-width: 600px) {
   header .row { height: 62px }
   .brand { font-size: 16px; gap: 7px }
   .brand img { width: 27px; height: 27px }
   .github { margin-right: 9px }
+  #use-sql, #install { margin-right: 12px }
+  #install svg { display: none }
   #view { min-height: 34px; padding: 0 10px; gap: 6px; font-size: 12px }
   #view svg { width: 15px }
   h1 { font-size: 30px }
@@ -330,13 +364,22 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 }
 @media (max-width: 500px) {
   .github, #skip { display: none }
-  #use-sql { margin-right: 10px; font-size: 12px }
+  #use-sql, #install { margin-right: 10px; font-size: 12px }
   #view svg { display: none }
   .brand { font-size: 14px }
   #view { padding: 0 6px }
   #preview { font-size: 12px }
   #config footer button { width: 100% }
+  .prompt-actions > * { width: 100% }
+  .prompt-actions .tabs button { flex: auto; font-size: 13px; padding: 7px 4px }
+  #packages h2 { padding-right: 30px }
 }
-@media (max-width: 360px) {
+@media (max-width: 405px) {
   .brand img { display: none }
+}
+@media (max-width: 365px) {
+  header .row { height: auto; flex-wrap: wrap; padding-block: 9px 6px; justify-content: space-between }
+  .brand { width: 100%; margin-bottom: 5px }
+  .brand img { display: block }
+  header .spacer { display: none }
 }

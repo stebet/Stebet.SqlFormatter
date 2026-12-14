@@ -23,12 +23,16 @@
     <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
     <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 5V3H3v12h2"/></symbol>
     <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+    <symbol id="package" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Zm0 10 9-5m-9 5L3 7m9 5v10M7.5 4.5l9 5"/></symbol>
+    <symbol id="external" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+    <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m8 0h8"/></symbol>
   </svg>
   <header>
     <div class="container row">
       <div class="brand"><img src="/src/mark.svg" width="34" height="34" alt="">Stebet.SqlFormatter</div>
       <span class="product">EditorConfig Builder</span>
       <div class="spacer"></div>
+      <button id="install" class="plain" aria-haspopup="dialog"><svg><use href="#package"/></svg>Install</button>
       <button id="use-sql" class="plain" disabled>Use my SQL</button>
       <a class="github" href="https://github.com/stebet/Stebet.SqlFormatter" target="_blank" rel="noopener" aria-label="Stebet.SqlFormatter on GitHub">
         <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><path d="M12 .8a11.5 11.5 0 0 0-3.64 22.4c.58.11.79-.25.79-.56v-2.13c-3.21.7-3.89-1.36-3.89-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.69 1.25 3.35.96.11-.75.4-1.26.73-1.56-2.56-.29-5.25-1.28-5.25-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.16 1.18a11.1 11.1 0 0 1 5.76 0c2.19-1.49 3.15-1.18 3.15-1.18.63 1.59.24 2.77.12 3.06.74.81 1.18 1.84 1.18 3.1 0 4.43-2.69 5.41-5.26 5.69.42.36.79 1.06.79 2.16v3.12c0 .31.21.68.8.56A11.5 11.5 0 0 0 12 .8Z"/></svg>
@@ -106,9 +110,55 @@
     <p>Extract .editorconfig into your project or copy this section into your existing file. Automatic and inherited values are omitted.</p>
     <pre class="scroll"></pre>
     <footer>
+      <button class="plain" id="install-config" aria-haspopup="dialog"><svg><use href="#package"/></svg>Install tools</button>
       <button class="outline" id="copy-config"><svg><use href="#copy"/></svg><span aria-live="polite">Copy</span></button>
       <button class="primary" id="download"><svg><use href="#save"/></svg>Download ZIP</button>
     </footer>
+  </dialog>
+  <dialog id="packages" aria-labelledby="packages-title">
+    <h2 id="packages-title">Add to your project</h2>
+    <div class="scroll">
+      <p>Install one or both packages from NuGet. They share the <code>[*.sql]</code> settings in your <code>.editorconfig</code>.</p>
+      <div class="package-grid">
+        <section>
+          <h3><svg><use href="#terminal"/></svg>Command line</h3>
+          <a href="https://www.nuget.org/packages/Stebet.SqlFormatter" target="_blank" rel="noopener">Stebet.SqlFormatter<svg><use href="#external"/></svg></a>
+          <p>Use the .NET 11 SDK to install the formatter and linter for local use or CI.</p>
+          <div class="snippet">
+            <code id="cli-command">dotnet tool install --global Stebet.SqlFormatter</code>
+            <button class="plain" data-copy="cli-command" aria-label="Copy CLI install command"><svg><use href="#copy"/></svg></button>
+          </div>
+          <p>Check files with <code>sqlformat lint .</code> and preview edits with <code>sqlformat format --diff .</code> before applying them with <code>sqlformat format .</code></p>
+        </section>
+        <section>
+          <h3><svg><use href="#file"/></svg>Roslyn analyzer</h3>
+          <a href="https://www.nuget.org/packages/Stebet.SqlFormatter.Analyzers" target="_blank" rel="noopener">Stebet.SqlFormatter.Analyzers<svg><use href="#external"/></svg></a>
+          <p>Run this in your C# or Visual Basic project for build diagnostics and editor fixes.</p>
+          <div class="snippet">
+            <code id="analyzer-command">dotnet add package Stebet.SqlFormatter.Analyzers</code>
+            <button class="plain" data-copy="analyzer-command" aria-label="Copy analyzer install command"><svg><use href="#copy"/></svg></button>
+          </div>
+          <p>Set <code>SqlFormatIncludeSqlFiles</code> to <code>true</code> in a project <code>PropertyGroup</code>. Run <code>dotnet build</code> to check your SQL files.</p>
+        </section>
+      </div>
+      <section class="agent">
+        <h3>Coding agent prompt</h3>
+        <p>Paste this into your coding agent to set up the project. It includes your current formatting settings. Your SQL stays in this tab.</p>
+        <div class="row prompt-actions">
+          <div class="row tabs" role="group" aria-label="Packages to set up">
+            <button data-target="both" aria-pressed="true">Both</button>
+            <button data-target="cli" aria-pressed="false">CLI only</button>
+            <button data-target="analyzer" aria-pressed="false">Analyzer only</button>
+          </div>
+          <button class="primary" data-copy="agent-prompt"><svg><use href="#copy"/></svg><span>Copy prompt</span></button>
+        </div>
+        <details>
+          <summary>Preview prompt</summary>
+          <pre id="agent-prompt"></pre>
+        </details>
+      </section>
+    </div>
+    <span id="copy-status" role="status"></span>
   </dialog>
 </body>
 </html>
