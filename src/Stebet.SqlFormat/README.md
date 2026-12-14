@@ -46,6 +46,8 @@ Run `sqlformat config database/Orders.sql` to see which settings apply and where
 
 For diagnostics and code fixes in C# and Visual Basic projects, install [Stebet.SqlFormatter.Analyzers](https://www.nuget.org/packages/Stebet.SqlFormatter.Analyzers).
 
+For editor integration, run `sqlformat lsp` over stdio. The [VS Code extension](https://github.com/stebet/Stebet.SqlFormatter/blob/main/docs/vscode.md) includes the native server, live diagnostics, formatting and Quick Fixes.
+
 ## Tab completion
 
 Run the command for your shell or add it to your shell profile. In Zsh, run it after `compinit`.

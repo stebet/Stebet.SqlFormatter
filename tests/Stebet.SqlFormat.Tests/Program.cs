@@ -388,7 +388,9 @@ Test("Completion follows the command and leaves path completion to the shell", (
         return result.Output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
     }
 
-    Equal("format lint config completions --check --version --help -h", string.Join(' ', Suggest()));
+    Equal("format lint config lsp completions --check --version --help -h", string.Join(' ', Suggest()));
+    Equal("--stdio --help -h", string.Join(' ', Suggest("lsp")));
+    Contains("sqlformat lsp", RunCli("lsp", "--help").Output);
     Equal("powershell bash zsh fish", string.Join(' ', Suggest("completions")));
     Equal("--help -h", string.Join(' ', Suggest("config")));
     Equal(true, Suggest("format", "with spaces.sql").Contains("--stdout"));

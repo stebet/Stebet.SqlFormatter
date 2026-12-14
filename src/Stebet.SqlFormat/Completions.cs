@@ -31,7 +31,7 @@ internal static class Completions
     {
         if (words.IsEmpty)
         {
-            Write("format", "lint", "config", "completions", "--check", "--version", "--help", "-h");
+            Write("format", "lint", "config", "lsp", "completions", "--check", "--version", "--help", "-h");
             return;
         }
         if (words.Contains("--") || words.Contains("--help") || words.Contains("-h") || words[^1] == "--stdin-filename")
@@ -39,6 +39,9 @@ internal static class Completions
 
         switch (words[0])
         {
+            case "lsp" when words.Length == 1:
+                Write("--stdio", "--help", "-h");
+                return;
             case "completions" when words.Length == 1:
                 Write("powershell", "bash", "zsh", "fish");
                 return;

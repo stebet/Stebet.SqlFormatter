@@ -10,6 +10,8 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if (args is ["lsp"] or ["lsp", "--stdio"])
+            return new LanguageServer().Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
         if (Console.IsOutputRedirected) Console.OutputEncoding = new UTF8Encoding(false);
         return Cli.Run(args, Console.Out, Console.Error);
     }
@@ -25,6 +27,7 @@ internal static class Cli
     private const string ConfigUsage = """
         sqlformat config <file>                               Show effective settings and their sources.
         """;
+    private const string LspUsage = "sqlformat lsp [--stdio]                               Start the SQL language server over stdin and stdout.";
     private const string LintUsage = """
         sqlformat lint   [options] <file-or-directory> [...]   Report the first style difference in each file.
         sqlformat --check [options] <file-or-directory> [...]  Alias for lint.
@@ -49,8 +52,9 @@ internal static class Cli
         if (command is null or "format") output.WriteLine(FormatUsage);
         if (command is null or "lint" or "--check") output.WriteLine(LintUsage);
         if (command is null or "config") output.WriteLine(ConfigUsage);
+        if (command is null or "lsp") output.WriteLine(LspUsage);
         if (command is null) output.WriteLine(Completions.Usage);
-        if (command == "config") return;
+        if (command is "config" or "lsp") return;
         if (command is null) output.WriteLine("sqlformat --version                                   Show the sqlformat version.");
         if (command == "format") output.WriteLine("  --check         Check formatting without changing files (same as lint).");
         output.WriteLine(Options);
@@ -59,6 +63,7 @@ internal static class Cli
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr, TextReader? stdin = null)
     {
         if (args is ["--help"] or ["-h"]) { Help(stdout); return 0; }
+        if (args is ["lsp", "--help" or "-h"]) { Help(stdout, "lsp"); return 0; }
         if (args is ["completions", ..]) return Completions.WriteScript(args, stdout, stderr);
         if (args is ["__complete", ..])
         {
