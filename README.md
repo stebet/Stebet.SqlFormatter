@@ -2,6 +2,10 @@
 
 A dependency-free .NET 11 command-line formatter and style linter for standard SQL and SQL Server T-SQL. Use `sqlformat lint` in CI and `sqlformat format` to apply the same rules locally. Each file uses the dialect and settings from its EditorConfig hierarchy. [Configuration and rule examples](docs/index.md)
 
+## VS Code
+
+[Install Stebet SQL Formatter from a VSIX](docs/vscode.md) to format SQL documents and selections, see live diagnostics and apply **Quick Fix → Format SQL file**. The extension bundles the native language server and uses the same EditorConfig settings as the CLI. Other editors can start the server with `sqlformat lsp` over stdio.
+
 ## EditorConfig builder
 
 The [browser wizard](https://sqlformat.stebet.net) lets you choose formatting options side by side using AdventureWorks examples or your own SQL. It runs the same .NET formatter locally in WebAssembly. Copy the resulting SQL section into an existing EditorConfig or extract the downloaded ZIP in your project. [Build and deployment details](site/README.md)
@@ -125,9 +129,15 @@ dotnet tool install --tool-path artifacts/tools --add-source ./artifacts/package
 
 The test executable checks paired SQL fixtures, second-pass stability, and CLI behavior. GitHub Actions reports formatter line and branch coverage and builds the tool package set. [SQL fixtures](tests/Stebet.SqlFormat.Tests/Fixtures) · [CI workflow](.github/workflows/package.yml)
 
-After tests and native installation checks pass, pushes to `main` publish the CLI and Roslyn analyzer to NuGet.org using trusted publishing. Pull requests, other branches and manual runs only build and verify the packages. To install a build from CI, extract the **nuget-tool** artifact into `./packages` and pass `--configfile ./packages/NuGet.Config` to `dotnet tool install`.
+### Releases
 
-All packages in a run share `YYMM.ddHH.mmss.buildnumber`, using the run's UTC creation time and GitHub Actions run number. Run 1 at 21:36:00 UTC on December 14, 2026 produces `2612.1421.3600.1`. NuGet removes leading zeros from numeric fields. The CLI displays the original timestamp.
+Each successful push build on `main` creates a [GitHub Release](https://github.com/stebet/Stebet.SqlFormatter/releases) at the tested commit. Its notes link to the non-merge commits since the previous release. The first release includes the full non-merge history. Download the NuGet packages, native CLI archives, VSIX files, EditorConfig builder site, coverage report and `SHA256SUMS` from the release assets.
+
+NuGet.org trusted publishing checks the entire push. CLI project changes publish the tool selector, portable fallback and six native packages together. Analyzer or code fix changes publish only the Roslyn package. Shared engine and common build changes publish both families. Documentation, tests, site, workflow and VS Code client changes alone skip NuGet.org. Pull requests, other branches and manual runs only build and verify the NuGet packages.
+
+For a local feed, download all `.nupkg` files and `NuGet.Config` from one release into `./packages`, or extract the **nuget-tool** Actions artifact there. Pass `--configfile ./packages/NuGet.Config` to `dotnet tool install`. [VS Code packages have a separate manual Marketplace release](docs/vscode.md#publish-to-visual-studio-marketplace).
+
+All NuGet packages in a run share `YYMM.ddHH.mmss.buildnumber`, using the run's UTC creation time and GitHub Actions run number. Run 1 at 21:36:00 UTC on December 14, 2026 produces `2612.1421.3600.1`. NuGet removes leading zeros from numeric fields. The CLI displays the original timestamp.
 
 The performance report compares native CLI timings, engine throughput, and managed allocations on standard SQL, T-SQL and join-heavy queries. [Benchmarks and results](docs/performance.md)
 
