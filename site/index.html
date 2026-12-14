@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b1016">
+  <meta name="theme-color" content="#071321">
   <title>EditorConfig Builder · Stebet.SqlFormatter</title>
   <meta name="description" content="Compare SQL formatting styles side by side and download an EditorConfig for Stebet.SqlFormatter. Runs entirely in your browser.">
   <link rel="icon" href="/src/mark.svg">
@@ -37,21 +37,22 @@
       <a class="github" href="https://github.com/stebet/Stebet.SqlFormatter" target="_blank" rel="noopener" aria-label="Stebet.SqlFormatter on GitHub">
         <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><path d="M12 .8a11.5 11.5 0 0 0-3.64 22.4c.58.11.79-.25.79-.56v-2.13c-3.21.7-3.89-1.36-3.89-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.69 1.25 3.35.96.11-.75.4-1.26.73-1.56-2.56-.29-5.25-1.28-5.25-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.16 1.18a11.1 11.1 0 0 1 5.76 0c2.19-1.49 3.15-1.18 3.15-1.18.63 1.59.24 2.77.12 3.06.74.81 1.18 1.84 1.18 3.1 0 4.43-2.69 5.41-5.26 5.69.42.36.79 1.06.79 2.16v3.12c0 .31.21.68.8.56A11.5 11.5 0 0 0 12 .8Z"/></svg>
       </a>
-      <button id="view" class="outline" disabled><svg><use href="#file"/></svg>View config</button>
+      <button id="view" class="primary" disabled><svg><use href="#file"/></svg>View config</button>
     </div>
   </header>
   <main class="container">
     <p id="loading" role="status">Loading the SQL formatter…</p>
     <noscript>Enable JavaScript and WebAssembly to compare SQL styles.</noscript>
     <section id="builder" hidden>
+      <div class="hero">
+        <code id="key"></code>
+        <h1 tabindex="-1"></h1>
+        <p id="intro"></p>
+      </div>
       <div class="progress row">
         <span id="count"></span>
         <div id="track" class="spacer" role="group" aria-label="Wizard steps"></div>
         <button id="all" class="plain"><svg><use href="#list"/></svg>All settings<svg><use href="#down"/></svg></button>
-      </div>
-      <div class="hero">
-        <div class="row title"><h1 tabindex="-1"></h1><code id="key"></code></div>
-        <p id="intro"></p>
       </div>
       <div id="personal" class="row" hidden>
         <span id="filename"></span>

@@ -43,4 +43,4 @@ Deployment uses the GitHub Actions variable `CLOUDFLARE_ACCOUNT_ID` and secret `
 
 The T-SQL sample combines focused adaptations with seven views, functions and stored procedures selected from Microsoft's [AdventureWorks installation script](https://github.com/microsoft/sql-server-samples/blob/master/samples/databases/adventure-works/oltp-install-script/instawdb.sql). It includes a fiscal-year pivot and recursive queries for parts and employee reporting lines. The sample is for formatting and is not a runnable installer. [Microsoft MIT license](wwwroot/adventureworks-license.txt)
 
-Geist and Geist Mono are self-hosted Latin variable fonts from Fontsource 5.3.1. [Geist license](wwwroot/fonts/geist-LICENSE.txt) · [Geist Mono license](wwwroot/fonts/geist-mono-LICENSE.txt)
+The site uses the Aurora artwork and typography from [stebet.net](https://stebet.net/). All three fonts are served locally. [Manrope license](wwwroot/fonts/manrope-LICENSE.txt) · [Space Grotesk license](wwwroot/fonts/space-grotesk-LICENSE.txt) · [IBM Plex Mono license](wwwroot/fonts/ibm-plex-mono-LICENSE.txt)

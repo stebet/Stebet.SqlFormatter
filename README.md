@@ -133,4 +133,4 @@ The performance report compares native CLI timings, engine throughput, and manag
 
 ## License
 
-The software is licensed under the [MIT License](LICENSE). The Stebet logo (`icon.png`) is excluded from the software license. The [sample SQL and fonts](site/README.md#example-and-fonts) retain their own licenses.
+The software is licensed under the [MIT License](LICENSE). The Stebet logo and the site's Aurora background are excluded from the software license. The [sample SQL and fonts](site/README.md#example-and-fonts) retain their own licenses.
